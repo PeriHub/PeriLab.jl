@@ -384,6 +384,8 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
                 compute_matrix(active_nodes)
                 K = Data_Manager.get_stiffness_matrix()
             end
+            # the solver caches K and its factorization: drop them for the new matrix
+            displacement_solver_cache.K_active_cached = nothing
         end
 
         all_dofs = collect(1:(nnodes * dof))

@@ -154,8 +154,13 @@ function compute_correspondence_model(nodes::AbstractVector{Int64},
         end
     end
 
+    # Linear Strain is geometrically linear: P = σ (F = I), consistent with the linear
+    # stiffness matrix of the matrix-based solvers (P = F σ adds a second-order load error
+    # for eigenstrains such as the thermal strain)
     @timeit_debug "compute bond force" calculate_bond_force!(nodes,
                                                              dof,
+                                                             material.base.linear_strain ?
+                                                             identity_gradient(deformation_gradient) :
                                                              deformation_gradient,
                                                              undeformed_bond,
                                                              bond_damage,
@@ -175,6 +180,20 @@ function compute_correspondence_model(nodes::AbstractVector{Int64},
         @timeit_debug "anisotropic bond damage" filter_failed_axes!(nodes, bond_force,
                                                                     bond_damage)
     end
+end
+
+"A zero field of the size of `F` with the identity in every node (cached per size)."
+const _IDENTITY_GRADIENT = Ref{Array{Float64,3}}(zeros(0, 0, 0))
+function identity_gradient(F::AbstractArray{Float64,3})
+    G = _IDENTITY_GRADIENT[]
+    if size(G) != size(F)
+        G = zeros(size(F))
+        for i in axes(G, 1), d in axes(G, 2)
+            G[i, d, d] = 1.0
+        end
+        _IDENTITY_GRADIENT[] = G
+    end
+    return G
 end
 
 function compute_stresses_part!(part, nodes, dof::Int64, material, time::Float64,
@@ -245,8 +264,8 @@ end
 # f_ij = ω d P K⁻¹ ξ with the first Piola-Kirchhoff stress P = F S. "Cauchy Stress" holds
 # S: the parts integrate C:ΔE with the Green-Lagrange strain E (rotation invariant); the
 # "Rotation Tensor" is the fixed material orientation, not the polar rotation of F. P Fᵀ
-# = F S Fᵀ is symmetric (angular momentum). For Linear Strain, F σ is consistent to first
-# order. A singular F (node without bonds) is zero, so P = 0.
+# = F S Fᵀ is symmetric (angular momentum). Linear Strain passes F = I (P = σ, see
+# compute_correspondence_model). A singular F (node without bonds) is zero, so P = 0.
 function calculate_bond_force!(bond_force::BondVectorState{Float64},
                                nodes::AbstractVector{Int64},
                                deformation_gradient::NodeTensorField{Float64},

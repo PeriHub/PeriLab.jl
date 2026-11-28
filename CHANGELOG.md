@@ -77,6 +77,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `Linear Static Matrix Based` with all nodes active: a stiffness matrix updated during the run (`Matrix Update: true`) was not used, the solver kept the cached factorization of the first matrix
+- Correspondence with `Linear Strain: true`: bond forces use P = σ (geometrically linear, consistent with the linear stiffness matrix) instead of F σ; an eigenstrain load (thermal strain) was too large by the factor 1 + ε
 - Correspondence `Thermal Flow`: heat flowed over broken bonds, e.g. into nodes not printed yet in additive simulations (energy was not conserved)
 - Von mises calculation domain error
 
