@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Viscous melt: an axial strain e imposed on every node and held; the stress
+# relaxes, sxx = C11 e exp(-t/τ) with τ = η/G (exact for every step size).
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: bar_12x3x3.txt
+    Node Sets:
+      all: All
+  Models:
+    Material Models:
+      Mat:
+        Material Model: Correspondence Elastic
+        Symmetry: isotropic
+        Young's Modulus: 1000.0
+        Poisson's Ratio: 0.3
+        Linear Strain: true
+        Zero Energy Control: Global
+    Thermal Models:
+      Melt:
+        Thermal Model: Thermal Expansion
+        Thermal Expansion Coefficient: 0.0
+        Reference Temperature: 20.0
+        Solidification Temperature: 100.0
+        Viscosity at Solidification: 1.0e6
+        Melt Viscosity: 1.0 # at T = 300, the temperature of the test
+        Melt Temperature: 300.0
+  Blocks:
+    block_1:
+      Block ID: 1
+      Material Model: Mat
+      Thermal Model: Melt
+      Density: 1.0
+      Specific Heat Capacity: 1.0
+      Horizon: 2.01
+  Boundary Conditions:
+    T:
+      Variable: Temperature
+      Node Set: all
+      Type: Dirichlet
+      Value: 300.0
+    ux:
+      Variable: Displacements
+      Node Set: all
+      Coordinate: x
+      Type: Dirichlet
+      Value: "1.0e-3*x"
+    uy:
+      Variable: Displacements
+      Node Set: all
+      Coordinate: y
+      Type: Dirichlet
+      Value: 0.0
+    uz:
+      Variable: Displacements
+      Node Set: all
+      Coordinate: z
+      Type: Dirichlet
+      Value: 0.0
+  Outputs:
+    out:
+      Output Filename: relaxation_4
+      Output File Type: Exodus
+      Number of Output Steps: 4
+      Output Variables:
+        Cauchy Stress: true
+  Solver:
+    Material Models: true
+    Thermal Models: true
+    Initial Time: 0.0
+    Final Time: 0.01
+    Number of Steps: 4
+    Linear Static Matrix Based:
+      Matrix Update: true

@@ -785,6 +785,39 @@ end
 # Private helpers
 # =============================================================================
 
+"""
+    rebuild_matrix_with_moduli!(active_nodes)
+
+Full rebuild after the Hooke matrices (`Material Gradient`) changed, e.g. a Young's
+modulus over the temperature: zero-energy stiffness from the new moduli, assembly from a
+blank slate, and the "Old" fields of the incremental update follow (`compute_model`
+subtracts the old contributions with them).
+"""
+function rebuild_matrix_with_moduli!(active_nodes::AbstractVector{Int64})
+    dof = Data_Manager.get_dof()
+    C_voigt = Data_Manager.get_field("Material Gradient")
+    inverse_shape_tensor = Data_Manager.get_field("Inverse Shape Tensor")
+    zero_energy = Data_Manager.has_key("Zero Energy Stiffness")
+    if zero_energy
+        zStiff = Data_Manager.get_field("Zero Energy Stiffness")
+        Zero_Energy_Control.create_zero_energy_mode_stiffness!(active_nodes, dof, C_voigt,
+                                                               inverse_shape_tensor, zStiff)
+        Data_Manager.get_field("Old Zero Energy Stiffness")[active_nodes, :,
+                                                            :] .= zStiff[active_nodes,
+                                                                         :,
+                                                                         :]
+    end
+    rebuild_matrix!(active_nodes, zero_energy)
+    Data_Manager.get_field("Old Material Gradient")[active_nodes, :,
+                                                    :] .= C_voigt[active_nodes,
+                                                                  :, :]
+    Data_Manager.get_field("Old Inverse Shape Tensor")[active_nodes, :,
+                                                       :] .= inverse_shape_tensor[active_nodes,
+                                                                                  :,
+                                                                                  :]
+    return nothing
+end
+
 function _apply_rotation(C_voigt::Array{Float64,3}, dof::Int, nnodes::Int)
     if !Data_Manager.get_rotation()
         return C_voigt

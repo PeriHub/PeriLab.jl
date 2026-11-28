@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Cantilever under its own weight at a uniform 20 °C, Young's modulus from E_over_T.txt.
+# Node spacing 0.5, horizon 1.5 spacings (0.19 of the height): the bending stiffness
+# depends on horizon / height (0.75: 3x too stiff, 0.38: 1.4x, 0.19: Euler-Bernoulli).
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: strip_80x8.txt
+    Node Sets:
+      all: All
+      clamp: "x < 1.26"
+  Models:
+    Material Models:
+      Mat:
+        Material Model: Correspondence Elastic
+        Symmetry: isotropic plane stress
+        Young's Modulus: E_over_T.txt
+        Poisson's Ratio: 0.3
+        Linear Strain: true
+        Zero Energy Control: Global
+    Thermal Models:
+      Exp:
+        Thermal Model: Thermal Expansion
+        Thermal Expansion Coefficient: 0.0
+        Reference Temperature: 20.0
+  Blocks:
+    block_1:
+      Block ID: 1
+      Material Model: Mat
+      Thermal Model: Exp
+      Density: 1.0
+      Specific Heat Capacity: 1.0
+      Horizon: 0.7575
+  Boundary Conditions:
+    T:
+      Variable: Temperature
+      Node Set: all
+      Type: Dirichlet
+      Value: 20.0
+    gravity:
+      Variable: Force Densities
+      Node Set: all
+      Coordinate: y
+      Type: Dirichlet
+      Value: -1.0e-3
+    clamp_x:
+      Variable: Displacements
+      Node Set: clamp
+      Coordinate: x
+      Type: Dirichlet
+      Value: 0.0
+    clamp_y:
+      Variable: Displacements
+      Node Set: clamp
+      Coordinate: y
+      Type: Dirichlet
+      Value: 0.0
+  Outputs:
+    out:
+      Output Filename: gravity_20
+      Output File Type: Exodus
+      Number of Output Steps: 2
+      Output Variables:
+        Displacements: true
+        Temperature: true
+  Solver:
+    Material Models: true
+    Thermal Models: true
+    Initial Time: 0.0
+    Final Time: 1.0
+    Number of Steps: 2
+    Linear Static Matrix Based:
+      Matrix Update: false

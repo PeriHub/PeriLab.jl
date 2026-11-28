@@ -117,3 +117,41 @@
     #     end
     # end
 end
+
+@testset "thermal expansion with stress-free strain" begin
+    TE = PeriLab.Solver_Manager.Model_Factory.Thermal.Thermal_Expansion
+    dof = 2
+    PeriLab.Data_Manager.initialize_data()
+    PeriLab.Data_Manager.set_dof(dof)
+    PeriLab.Data_Manager.set_num_controller(1)
+    nn = PeriLab.Data_Manager.create_constant_node_scalar_field("Number of Neighbors",
+                                                                Int64)
+    nn[1] = 1
+    _, temperature = PeriLab.Data_Manager.create_node_scalar_field("Temperature", Float64)
+    xi = PeriLab.Data_Manager.create_constant_bond_vector_state("Bond Geometry", Float64,
+                                                                dof)
+    _, deformed = PeriLab.Data_Manager.create_bond_vector_state("Deformed Bond Geometry",
+                                                                Float64, dof)
+    len = PeriLab.Data_Manager.create_constant_bond_scalar_state("Bond Length", Float64)
+    _, deformed_len = PeriLab.Data_Manager.create_bond_scalar_state("Deformed Bond Length",
+                                                                    Float64)
+    xi[1][1] = [0.0, 1.0]
+    deformed[1][1] = [0.0, 1.0]
+    len[1][1] = 1.0
+    deformed_len[1][1] = 1.0
+    th = typed_model(:thermal,
+                     Dict("Thermal Model" => "Thermal Expansion",
+                          "Thermal Expansion Coefficient" => 1e-4,
+                          "Reference Temperature" => 0.0,
+                          "Solidification Temperature" => 353.15);
+                     name_key = "Thermal Model")
+    @test th.model.solidification_temperature == 353.15
+    TE.init_model([1], th.model, th, 1)
+    eps_star = PeriLab.Data_Manager.get_field("Stress-Free Strain")
+    eps_star[1, :, :] = [0 1e-3; 1e-3 2e-3]
+    temperature[1] = 10.0
+    TE.compute_model([1], th.model, th, 1, 1.0, 1.0)
+    expected = [-1e-3, 1 - 3e-3]
+    @test collect(deformed[1][1]) ≈ expected atol=1e-15
+    @test deformed_len[1][1] ≈ sqrt(sum(abs2, expected)) atol=1e-15
+end

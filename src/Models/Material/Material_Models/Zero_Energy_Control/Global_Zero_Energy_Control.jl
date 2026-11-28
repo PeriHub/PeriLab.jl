@@ -132,6 +132,30 @@ function _compute_control!(nodes::AbstractVector{Int64}, apply_zero_energy::Bool
     end
     zero_energy_mode_forces!(nodes, zStiff, deformation_gradient, undeformed_bond,
                              deformed_bond, omega, bond_force)
+    if Data_Manager.has_key("Zero Energy Reference")
+        # stateful control of the static thermo-mechanics: f = -ω Z (F X - x - r*)
+        add_reference_forces!(nodes, zStiff, omega,
+                              Data_Manager.get_field("Zero Energy Reference")::BondVectorState{Float64,
+                                                                                               D},
+                              bond_force)
+    end
+end
+
+"Adds `ω Z r*` of the reference `r*` (see Static_Thermomechanics) to the bond forces."
+function add_reference_forces!(nodes::AbstractVector{Int64},
+                               zStiff::NodeTensorField{Float64},
+                               omega::BondScalarState{Float64},
+                               reference::BondVectorState{Float64,D},
+                               bond_force::BondVectorState{Float64,D}) where {D}
+    @inbounds for iID in nodes
+        Z = node_tensor(zStiff, iID, Val(D))
+        r = reference[iID]
+        f = bond_force[iID]
+        w = omega[iID]
+        for jID in eachindex(r)
+            f[jID] += w[jID] * (Z * r[jID])
+        end
+    end
 end
 
 function compute_control(nodes::AbstractVector{Int64}, material, time::Float64, dt::Float64)

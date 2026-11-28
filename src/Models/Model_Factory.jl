@@ -12,6 +12,7 @@ using ...Helpers:
                   determinant, matrix_style, eigvals, get_update_nodes,
                   compute_label, each_call
 using ...InputDeck: PeriLabInput, ContactInput, CalculationOptions, block_by_id
+using ...ParameterSpec: model_parts
 include("./Pre_calculation/Pre_Calculation_Factory.jl")
 include("./Surface_correction/Surface_correction.jl")
 include("./Contact/Contact_Factory.jl")
@@ -456,7 +457,8 @@ function compute_stiff_matrix_compatible_models(block_nodes::Dict{Int64,Vector{I
                                                 dt::Float64,
                                                 time::Float64,
                                                 options::Vector{String},
-                                                synchronise_field)
+                                                synchronise_field;
+                                                phase::Symbol = :all)
     active_list = Data_Manager.get_field("Active")::Vector{Bool}
     update_list = Data_Manager.get_field("Update")::Vector{Bool}
     for (block, nodes) in pairs(block_nodes)
@@ -469,6 +471,13 @@ function compute_stiff_matrix_compatible_models(block_nodes::Dict{Int64,Vector{I
             # we need here an activation trigger for mixed models in future
             continue
         end
+        # :parabolic: heat flow, additive activation, ... without the mechanics (thermal
+        # sub-steps, first phase of a thermal static step); :mechanical: pre calculation,
+        # thermal expansion and material
+        phase === :parabolic && active_model_name == "Material Model" && continue
+        phase === :mechanical &&
+            !(active_model_name in ("Pre Calculation Model", "Thermal Model",
+               "Material Model")) && continue
         # ghost values the model reads (e.g. bond forces for the damage models), as in
         # compute_models; nothing to do on one rank
         local_synch(active_model_name, "upload_to_cores", synchronise_field)
@@ -483,7 +492,14 @@ function compute_stiff_matrix_compatible_models(block_nodes::Dict{Int64,Vector{I
                                              nodes,
                                              active_model_name != "Additive Model")
 
-            if has_block_model(block, active_model_name)
+            if phase !== :all && active_model_name == "Thermal Model" &&
+               has_block_model(block, active_model_name)
+                Thermal.compute_model(active_nodes,
+                                      block_model_parameters(block, active_model_name),
+                                      block, time, dt,
+                                      Thermal.Thermal_Expansion.ThermalExpansionParams;
+                                      only = phase === :mechanical)
+            elseif has_block_model(block, active_model_name)
                 # synch
                 @timeit compute_label(active_model_name) active_model.compute_model(active_nodes,
                                                                                     block_model_parameters(block,
@@ -495,12 +511,30 @@ function compute_stiff_matrix_compatible_models(block_nodes::Dict{Int64,Vector{I
         end
     end
 
-    if ("Material" in options) && ("Thermal" in options)
+    if phase !== :parabolic && ("Material" in options) && ("Thermal" in options)
         active_nodes = Data_Manager.get_field("Active Nodes")::Vector{Int64}
         active_nodes = find_active_nodes(active_list, active_nodes,
                                          1:Data_Manager.get_nnodes())
         @timeit "distribute_force_densities" Material.distribute_force_densities(active_nodes)
     end
+end
+
+"""
+    apply_block_thermal_expansion!(nodes, block, time, dt)
+
+Applies the `Thermal Expansion` part of the thermal model of `block` (if the thermal
+models are active) to the deformed bond geometry of `nodes`.
+"""
+function apply_block_thermal_expansion!(nodes::AbstractVector{Int64}, block::Int64,
+                                        time::Float64, dt::Float64)
+    haskey(Data_Manager.get_active_models(), "Thermal Model") || return nothing
+    thermal = Data_Manager.get_block_models(block).thermal
+    thermal === nothing && return nothing
+    for part in model_parts(thermal.model)
+        part isa Thermal.Thermal_Expansion.ThermalExpansionParams || continue
+        Thermal.Thermal_Expansion.compute_model(nodes, part, thermal, block, time, dt)
+    end
+    return nothing
 end
 
 function compute_matrix_based_bond_forces(block_nodes::Dict{Int64,Vector{Int64}},
@@ -526,6 +560,9 @@ function compute_matrix_based_bond_forces(block_nodes::Dict{Int64,Vector{Int64}}
                                           block,
                                           time,
                                           dt)
+            # the stress after the solve is C (ε(u) - ε_th - ε*): the same eigenstrain
+            # as the load of the step
+            apply_block_thermal_expansion!(active_nodes, block, time, dt)
             @timeit "compute bond forces" Material.compute_correspondence_bond_forces(active_nodes,
                                                                                       material,
                                                                                       block,

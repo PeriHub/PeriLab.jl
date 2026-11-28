@@ -780,3 +780,40 @@ end
         @test any(e -> occursin(message, string(e)), ctx.errors)
     end
 end
+
+@testset "Young's modulus table refreshed from the current temperature" begin
+    ut_reset(2; nnodes = 1)
+    dir = mktempdir()
+    write(joinpath(dir, "e.txt"), "header: Temperature Young's_Modulus\n20 3000\n80 300\n")
+    write(joinpath(dir, "e_neg.txt"),
+          "header: Temperature Young's_Modulus\n20 100\n80 0\n")
+    N, NP1 = PeriLab.Data_Manager.create_node_scalar_field("Temperature", Float64)
+    NP1 .= 20.0
+    material(file) = begin
+        raw = Dict{String,Any}("Material Model" => "Correspondence Elastic",
+                               "Symmetry" => "isotropic plane stress",
+                               "Young's Modulus" => file, "Poisson's Ratio" => 0.3)
+        ctx = PeriLab.ParameterSpec.ParseContext(directory = dir)
+        wb = PeriLab.ParameterSpec.parse_model(:material, raw, "M", ctx;
+                                               name_key = "Material Model")
+        @test isempty(ctx.errors)
+        BMAT.block_material(wb, 2)
+    end
+    m = material("e.txt")
+    hooke = zeros(1, 3, 3)
+    NP1 .= 50.0
+    @test BMAT.refresh_youngs_modulus!(m, [1], hooke, 2)
+    @test hooke[1, 1, 1] ≈ 1650 / (1 - 0.3^2)
+    @test hooke[1, :, :] ≈ Matrix(BBASIS.hooke_matrix(m, 2, 1))
+    m_neg = material("e_neg.txt")
+    NP1 .= 80.0
+    @test_throws PeriLab.PeriLabExceptions.PeriLabError BMAT.refresh_youngs_modulus!(m_neg,
+                                                                                     [1],
+                                                                                     hooke,
+                                                                                     2)
+    constant = typed_block_material(Dict("Material Model" => "Correspondence Elastic",
+                                         "Symmetry" => "isotropic plane stress",
+                                         "Young's Modulus" => 1000.0,
+                                         "Poisson's Ratio" => 0.3); dof = 2)
+    @test !BMAT.refresh_youngs_modulus!(constant, [1], hooke, 2)
+end

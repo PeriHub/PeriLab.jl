@@ -20,6 +20,7 @@ include("../BC_manager.jl")
 include("Solver_Common.jl")
 include("Matrix/PD_Matrix.jl")
 include("Matrix/Matrix_Adapter.jl")
+include("Matrix/Static_Thermomechanics.jl")
 using .Solver_Common
 
 for file in find_registered_modules(@__DIR__, "register_solver")

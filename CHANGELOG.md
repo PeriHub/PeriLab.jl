@@ -12,6 +12,9 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Residual stresses and sag of additive prints with `Linear Static Matrix Based` (examples `examples/additive_thermomechanics`): `Solidification Temperature` (Tg) in `Thermal Expansion` carries the stress of every node over the steps (σ_{n+1} = σ_n + C (Δε − Δε_th), per-node `Stress-Free Strain`; the zero energy control force carries its state the same way); freshly printed nodes start stress-free in the shape they are printed into. With `Melt Viscosity`, `Melt Temperature` and `Viscosity at Solidification` the material above Tg is a viscous melt: Maxwell relaxation of the stress with the WLF viscosity through Tg and the melt point (`WLF C1`), integrated exactly per step; without it a node is reset only when it melts again
+- `Linear Static Matrix Based`: Young's modulus tables (e.g. over `Temperature`) are re-evaluated every step and the stiffness matrix follows
+- `Thermal Substeps` in `Linear Static Matrix Based`: explicit thermal (and additive activation) steps of dt / n per static solve
 - `Zero Energy Control: Global` for the correspondence `Thermal Flow`: stabilises temperature patterns the nodal gradient does not see (a checkerboard grew without it), zero for linear fields; the stiffness is capped at the value of a full neighborhood so the bond-based critical time step stays valid
 - Typed input: every key of the input deck is declared with type, default, range and description; the deck is validated before the run starts and all problems are reported at once, with suggestions for misspelled keys
 - Strict validation: unknown keys are errors; `--no_strict` on the command line or `Strict Validation: false` in the deck reports them as warnings
@@ -77,7 +80,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- `Linear Static Matrix Based` with all nodes active: a stiffness matrix updated during the run (`Matrix Update: true`) was not used, the solver kept the cached factorization of the first matrix
+- `Linear Static Matrix Based` with thermal expansion: the stress after the solve now includes the thermal strain (it was the stress of the total strain, e.g. E α ΔT/(1 − ν) in a freely cooled part), and both evaluations of a step use the total stress σ = C ε instead of the incremental update, which mixed two strain definitions
+- `Linear Static Matrix Based` with all nodes active: a stiffness matrix updated during the run (`Matrix Update: true`, moduli over the temperature) was not used, the solver kept the cached factorization of the first matrix
 - Correspondence with `Linear Strain: true`: bond forces use P = σ (geometrically linear, consistent with the linear stiffness matrix) instead of F σ; an eigenstrain load (thermal strain) was too large by the factor 1 + ε
 - Correspondence `Thermal Flow`: heat flowed over broken bonds, e.g. into nodes not printed yet in additive simulations (energy was not conserved)
 - Von mises calculation domain error

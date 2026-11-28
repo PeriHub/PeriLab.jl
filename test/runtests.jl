@@ -106,6 +106,7 @@ MPI.Init()
                     include("unit_tests/Core/Solver/Matrix/ut_BiCGStab.jl")
                     include("unit_tests/Core/Solver/Matrix/ut_Elements.jl")
                     include("unit_tests/Core/Solver/Matrix/ut_matrix_verlet_params.jl")
+                    include("unit_tests/Core/Solver/Matrix/ut_static_thermomechanics.jl")
                     # needs the licensed matrix elements (like the additive tests)
                     include("unit_tests/Core/Solver/Matrix/ut_perilab_correspondence.jl")
                 end
@@ -260,6 +261,7 @@ MPI.Init()
         end
         @testset "test_linear_static_matrix_based" begin
             include("fullscale_tests/test_linear_static_matrix_based_solver/test_linear_static_matrix_based_solver.jl")
+            include("fullscale_tests/test_additive_static_tm/test_additive_static_tm.jl")
         end
         @testset "test_Newmark" begin
             include("fullscale_tests/test_Newmark/test_Newmark.jl")

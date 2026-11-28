@@ -118,6 +118,26 @@ function compute_model(nodes::AbstractVector{Int64}, thermal::WithBase, block::I
     return nothing
 end
 
+"""
+    compute_model(nodes, thermal, block, time, dt, part_type::Type; only = false)
+
+As `compute_model`, without the parts of type `part_type` (e.g. the thermal expansion
+in the heat flow phase of the static solver), or with `only` just those parts.
+"""
+function compute_model(nodes::AbstractVector{Int64}, thermal::WithBase, block::Int64,
+                       time::Float64, dt::Float64, part_type::Type; only::Bool = false)
+    each_call(compute_part_selected!, model_parts(thermal.model), part_type, only, nodes,
+              thermal, block, time, dt)
+    return nothing
+end
+
+function compute_part_selected!(part, part_type::Type, only::Bool,
+                                nodes::AbstractVector{Int64}, thermal::WithBase,
+                                block::Int64, time::Float64, dt::Float64)
+    (part isa part_type) == only && compute_part!(part, nodes, thermal, block, time, dt)
+    return nothing
+end
+
 function compute_part!(part, nodes::AbstractVector{Int64}, thermal::WithBase, block::Int64,
                        time::Float64, dt::Float64)
     @timeit model_label(part) model_function(part, Val(:compute_model))(nodes, part,

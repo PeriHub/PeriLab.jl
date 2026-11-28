@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# A hot row (200 °C, liquid) printed at t = 0.5 onto a substrate shrunk by 0.8 % (20 °C,
+# reference 100 °C): the new row must start stress-free in the shrunk configuration.
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: activation.txt
+    Node Sets:
+      all: All
+      pin: "x < 0.5 && y < 0.5"
+      roller: "x > 18.5 && y < 0.5"
+      substrate: "y < 2.5"
+      top: "y > 2.5"
+  Models:
+    Material Models:
+      Mat:
+        Material Model: Correspondence Elastic
+        Symmetry: isotropic plane stress
+        Young's Modulus: E_liquid.txt
+        Poisson's Ratio: 0.3
+        Linear Strain: true
+        Zero Energy Control: Global
+    Additive Models:
+      Print:
+        Additive Model: Simple
+        Print Temperature: 200.0
+    Thermal Models:
+      Exp:
+        Thermal Model: Thermal Expansion
+        Thermal Expansion Coefficient: 1.0e-4
+        Reference Temperature: 100.0
+        Solidification Temperature: 100.0
+  Blocks:
+    block_1:
+      Block ID: 1
+      Material Model: Mat
+      Thermal Model: Exp
+      Density: 1.0
+      Specific Heat Capacity: 1.0
+      Horizon: 3.015
+    block_2:
+      Block ID: 2
+      Material Model: Mat
+      Thermal Model: Exp
+      Additive Model: Print
+      Density: 1.0
+      Specific Heat Capacity: 1.0
+      Horizon: 3.015
+  Boundary Conditions:
+    T_substrate:
+      Variable: Temperature
+      Node Set: substrate
+      Type: Dirichlet
+      Value: 20.0
+    T_top:
+      Variable: Temperature
+      Node Set: top
+      Type: Dirichlet
+      Value: 200.0
+    pin_x:
+      Variable: Displacements
+      Node Set: pin
+      Coordinate: x
+      Type: Dirichlet
+      Value: 0.0
+    pin_y:
+      Variable: Displacements
+      Node Set: pin
+      Coordinate: y
+      Type: Dirichlet
+      Value: 0.0
+    roller_y:
+      Variable: Displacements
+      Node Set: roller
+      Coordinate: y
+      Type: Dirichlet
+      Value: 0.0
+  Outputs:
+    out:
+      Output Filename: activation
+      Output File Type: Exodus
+      Number of Output Steps: 10
+      Output Variables:
+        Displacements: true
+        Temperature: true
+        Cauchy Stress: true
+        Active: true
+  Solver:
+    Material Models: true
+    Thermal Models: true
+    Additive Models: true
+    Initial Time: 0.0
+    Final Time: 1.0
+    Number of Steps: 10
+    Linear Static Matrix Based:
+      Matrix Update: true

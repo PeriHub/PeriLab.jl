@@ -564,6 +564,39 @@ function youngs_modulus_from_table!(E::AbstractVector{Float64}, table::Table1D)
 end
 
 """
+    refresh_youngs_modulus!(material, nodes, hooke, dof)
+
+Re-evaluates a Young's modulus table of `material` (e.g. over `Temperature`) for `nodes`,
+updates the block's moduli (bulk and shear modulus from the new E and Poisson's ratio) and
+refills their Hooke matrices `hooke` (field `Material Gradient`). For solvers that keep
+the moduli between steps (Linear Static Matrix Based); `elastic_moduli` evaluates the
+table only once per solver step. Returns `false` if the modulus is no table. Aborts on
+E ≤ 0 (the stiffness matrix would be singular). A State Factor is not applied.
+"""
+function refresh_youngs_modulus!(material, nodes::AbstractVector{Int64},
+                                 hooke::AbstractArray{Float64,3}, dof::Int64)
+    table = material.base.youngs_modulus
+    table isa Table1D || return false
+    moduli = material.moduli
+    field = Data_Manager._dependent_field(table.field_name)
+    field === nothing &&
+        @abort "Young's Modulus from $(table.source): field \"$(table.field_name)\" does not exist."
+    bind_table!(table, field)
+    E, K, G, nu = moduli.youngs_modulus, moduli.bulk_modulus, moduli.shear_modulus,
+                  moduli.poissons_ratio
+    for i in nodes
+        E[i] = value(table, i)
+        E[i] > 0 ||
+            @abort "Young's Modulus from $(table.source) gives E = $(E[i]) ≤ 0 at node $i ($(table.field_name) = $(field[i])); the table needs a positive floor."
+        nu_i = nu isa AbstractVector ? nu[i] : nu
+        K[i] = E[i] / (3 - 6 * nu_i)
+        G[i] = E[i] / (2 + 2 * nu_i)
+        @views hooke[i, :, :] = hooke_matrix(material, dof, i)
+    end
+    return true
+end
+
+"""
     block_material(wb, dof)
 
 The `BlockMaterial` of a parsed material block (bond-based models fix Poisson's

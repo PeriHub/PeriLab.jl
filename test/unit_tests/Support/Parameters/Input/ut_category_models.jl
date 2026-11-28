@@ -105,6 +105,23 @@ end
                              "Heat Transfer Coefficient" => 1.0,
                              "Environmental Temperature" => 30, "Type" => "Bond based"))
     @test startswith(ut_category_messages(ctx)["$TH_PATH.Type"], "unknown key")
+    _, ctx = ut_thermal(Dict("Thermal Model" => "Thermal Expansion",
+                             "Thermal Expansion Coefficient" => 1e-4,
+                             "Melt Viscosity" => 1e-3))
+    @test any(e -> e.message == "needs a Solidification Temperature (Tg)", ctx.errors)
+    _, ctx = ut_thermal(Dict("Thermal Model" => "Thermal Expansion",
+                             "Thermal Expansion Coefficient" => 1e-4,
+                             "Solidification Temperature" => 353.15,
+                             "Melt Viscosity" => 1e-3))
+    @test any(e -> e.message == "needs a Viscosity at Solidification", ctx.errors)
+    @test any(e -> e.message == "needs a Melt Temperature", ctx.errors)
+    _, ctx = ut_thermal(Dict("Thermal Model" => "Thermal Expansion",
+                             "Thermal Expansion Coefficient" => 1e-4,
+                             "Solidification Temperature" => 353.15,
+                             "Viscosity at Solidification" => 1e6,
+                             "Melt Viscosity" => 1e-3, "Melt Temperature" => 508.15,
+                             "WLF C1" => 8.0))
+    @test startswith(ut_category_messages(ctx)["$TH_PATH.\"WLF C1\""], "must be larger")
 end
 
 @testset "pre-calculation switches" begin

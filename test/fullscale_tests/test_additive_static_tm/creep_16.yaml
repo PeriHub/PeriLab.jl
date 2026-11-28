@@ -1,0 +1,93 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Viscous melt: a bar under a constant end load creeps with the axial strain rate
+# σ/(2 (1 + ν) η) (the whole stress relaxes with τ = η/G).
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: bar_12x3x3.txt
+    Node Sets:
+      all: All
+      left: "x < 1.0"
+      pin: "x < 1.0 && y < 1.0 && z < 1.0"
+      pin2: "x < 1.0 && y > 2.0 && z < 1.0"
+      right: "x > 11.0"
+  Models:
+    Material Models:
+      Mat:
+        Material Model: Correspondence Elastic
+        Symmetry: isotropic
+        Young's Modulus: 1000.0
+        Poisson's Ratio: 0.3
+        Linear Strain: true
+        Zero Energy Control: Global
+    Thermal Models:
+      Melt:
+        Thermal Model: Thermal Expansion
+        Thermal Expansion Coefficient: 0.0
+        Reference Temperature: 20.0
+        Solidification Temperature: 100.0
+        Viscosity at Solidification: 1.0e6
+        Melt Viscosity: 1.0 # at T = 300, the temperature of the test
+        Melt Temperature: 300.0
+  Blocks:
+    block_1:
+      Block ID: 1
+      Material Model: Mat
+      Thermal Model: Melt
+      Density: 1.0
+      Specific Heat Capacity: 1.0
+      Horizon: 2.01
+  Boundary Conditions:
+    T:
+      Variable: Temperature
+      Node Set: all
+      Type: Dirichlet
+      Value: 300.0
+    left_x:
+      Variable: Displacements
+      Node Set: left
+      Coordinate: x
+      Type: Dirichlet
+      Value: 0.0
+    pin_y:
+      Variable: Displacements
+      Node Set: pin
+      Coordinate: y
+      Type: Dirichlet
+      Value: 0.0
+    pin_z:
+      Variable: Displacements
+      Node Set: pin
+      Coordinate: z
+      Type: Dirichlet
+      Value: 0.0
+    pin2_z:
+      Variable: Displacements
+      Node Set: pin2
+      Coordinate: z
+      Type: Dirichlet
+      Value: 0.0
+    load:
+      Variable: Force Densities
+      Node Set: right
+      Coordinate: x
+      Type: Dirichlet
+      Value: 1.0e-3 # σ = 1e-3 over the end layer of thickness 1
+  Outputs:
+    out:
+      Output Filename: creep_16
+      Output File Type: Exodus
+      Number of Output Steps: 16
+      Output Variables:
+        Displacements: true
+  Solver:
+    Material Models: true
+    Thermal Models: true
+    Initial Time: 0.0
+    Final Time: 4.0
+    Number of Steps: 16
+    Linear Static Matrix Based:
+      Matrix Update: true

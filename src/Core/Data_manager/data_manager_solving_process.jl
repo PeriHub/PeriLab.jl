@@ -111,6 +111,22 @@ function switch_NP1_to_N()
 end
 
 """
+    switch_NP1_to_N(keys::Vector{String})
+
+`switch_NP1_to_N` for the fields `keys` only (e.g. the thermal fields of the thermal
+sub-steps of the static solver).
+"""
+function switch_NP1_to_N(keys::Vector{String})
+    active = _get_field("Active")::Vector{Bool}
+    np1_to_n = data["NP1_to_N"]::Dict{String,NP1_to_N}
+    for key in keys
+        haskey(np1_to_n, key) || continue
+        swap_n_np1!(np1_to_n[key])
+        _start_np1!(key, np1_to_n[key], active)
+    end
+end
+
+"""
     reset_NP1()
 
 Discards the NP1 state of a failed step: every NP1 field is as directly after

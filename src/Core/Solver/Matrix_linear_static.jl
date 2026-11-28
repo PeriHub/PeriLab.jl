@@ -15,7 +15,7 @@ using ...Helpers: check_inf_or_nan, find_active_nodes, matrix_style,
 # using ...MPI_Communication: barrier
 using ..Boundary_Conditions: apply_bc_dirichlet, apply_bc_neumann, find_bc_free_dof,
                              BoundaryCondition
-using ...ParameterSpec: @params, register_solver, ParseContext
+using ...ParameterSpec: @params, register_solver, ParseContext, add_error!, join_path
 import ...ParameterSpec: check!
 using ...InputDeck: SolverParams, SolverOptions, start_time, end_time
 using ..Solver_Common: TimeWindow, SolverRun, SolverContext, StepClock, StepFailed,
@@ -41,22 +41,29 @@ using ..Solver_Common: TimeWindow, SolverRun, SolverContext, StepClock, StepFail
     "BiCGStab iterations after which a step fails (StepFailed)"
     linear_solver_maximum_iterations::Int64 = opt("Linear Solver Maximum Iterations";
                                                   default = 20000, min = 1)
+    "Explicit thermal (and additive activation) steps per static solve, each with dt / Thermal Substeps; the mechanics runs once per step with the temperature at its end (Matrix Backend: SparseArrays only)"
+    thermal_substeps::Int64 = opt("Thermal Substeps"; default = 1, min = 1)
 end
 
 function check!(p::LinearStaticMatrixParams, path::String, ctx::ParseContext)
     check_implicit_backend!(p, path, ctx)
+    if p.thermal_substeps > 1 && p.matrix_backend != "SparseArrays"
+        add_error!(ctx, join_path(path, "Thermal Substeps"),
+                   "is only supported with Matrix Backend: SparseArrays")
+    end
 end
 __init__() = register_solver("Linear Static Matrix Based", LinearStaticMatrixParams)
 
 using ..Model_Factory: compute_stiff_matrix_compatible_models,
                        compute_matrix_based_bond_forces
 
-using ..Correspondence_matrix_based: init_model, init_matrix,
+using ..Correspondence_matrix_based: init_model, init_matrix, rebuild_matrix_with_moduli!,
                                      compute_model
 using ..Matrix_Adapter: MatrixSystem, init_matrix_system, apply_stiffness!,
                         ImplicitWorkspace, init_implicit, set_prescribed!, solve_implicit!,
                         check_implicit_backend!
 using ..Model_Factory.Pre_Calculation.Bond_Deformation
+using ..Static_Thermomechanics: prepare_mechanical_step!, refresh_moduli!
 
 export init_solver
 import ..Solver_Common: prepare_solver, time_step!
@@ -207,6 +214,29 @@ mutable struct LinearStaticWorkspace
 end
 
 """
+    thermal_substep!(ws, run, ctx, time, step_time, dt)
+
+One explicit thermal step (temperature boundary conditions, additive activation, heat
+flow without the thermal expansion) inside a static step; switches only the thermal
+fields to N.
+"""
+function thermal_substep!(ws::LinearStaticWorkspace, run::SolverRun, ctx::SolverContext,
+                          time::Float64, step_time::Float64, dt::Float64)
+    active_list = Data_Manager.get_field("Active")
+    active_nodes = find_active_nodes(active_list, Data_Manager.get_field("Active Nodes"),
+                                     ws.nodes)
+    compute_parabolic_problems_before_model_evaluation(active_nodes, run)
+    apply_bc_dirichlet(["Temperature"], ctx.bcs, time, step_time)
+    compute_stiff_matrix_compatible_models(ctx.block_nodes, dt, time, run.models,
+                                           synchronise_field; phase = :parabolic)
+    active_nodes = find_active_nodes(active_list, Data_Manager.get_field("Active Nodes"),
+                                     ws.nodes)
+    compute_parabolic_problems_after_model_evaluation(active_nodes, run, dt)
+    Data_Manager.switch_NP1_to_N(["Temperature", "Heat Flow"])
+    return nothing
+end
+
+"""
     prepare_solver(run::SolverRun{LinearStaticMatrixParams}, ctx::SolverContext)
 
 Fetches the fields, the stiffness matrix and the active nodes.
@@ -281,6 +311,21 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
 
     deformed_coorNP1 .= coor
 
+    # thermal sub-steps: they fill the interval since the last mechanical step (none in
+    # the first step), the last thermal step runs with the mechanics at `time`; the
+    # thermal steps are the single steps of dt / Thermal Substeps and the output time is
+    # the time of the state
+    n_sub = run.params.options.thermal_substeps
+    dt_thermal = dt / n_sub
+    if n_sub > 1 && "Thermal" in run.models && clock.idt > 1
+        for k in 1:(n_sub - 1)
+            thermal_substep!(ws, run, ctx, time - (n_sub - k) * dt_thermal,
+                             step_time - (n_sub - k) * dt_thermal, dt_thermal)
+        end
+        active_nodes = find_active_nodes(Data_Manager.get_field("Active"),
+                                         Data_Manager.get_field("Active Nodes"), nodes)
+    end
+
     compute_parabolic_problems_before_model_evaluation(active_nodes, run)
     apply_bc_dirichlet([
                            "Displacements",
@@ -296,11 +341,29 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
     # conditions, adding the forces in place would apply them again every step
     external_force_densities = external_force_densities .+ external_forces ./ volume
 
-    @timeit "compute_models" compute_stiff_matrix_compatible_models(block_nodes,
-                                                                    dt,
-                                                                    time,
-                                                                    run.models,
-                                                                    synchronise_field)
+    if "Thermal" in run.models && "Material" in run.models
+        # heat flow and activation first: the moduli, ε* and the eigenstrain load of the
+        # mechanics see the new temperature and the nodes printed in this step
+        @timeit "compute_models" compute_stiff_matrix_compatible_models(block_nodes,
+                                                                        dt_thermal, time,
+                                                                        run.models,
+                                                                        synchronise_field;
+                                                                        phase = :parabolic)
+        moduli_changed = refresh_moduli!(block_nodes)
+        # the first step is the state at the initial time: no time for relaxation
+        moduli_changed |= prepare_mechanical_step!(block_nodes, clock.idt == 1 ? 0.0 : dt)
+        @timeit "compute_models" compute_stiff_matrix_compatible_models(block_nodes,
+                                                                        dt_thermal, time,
+                                                                        run.models,
+                                                                        synchronise_field;
+                                                                        phase = :mechanical)
+    else
+        moduli_changed = "Material" in run.models && refresh_moduli!(block_nodes)
+        @timeit "compute_models" compute_stiff_matrix_compatible_models(block_nodes,
+                                                                        dt_thermal, time,
+                                                                        run.models,
+                                                                        synchronise_field)
+    end
 
     active_nodes = Data_Manager.get_field("Active Nodes")
     active_list = Data_Manager.get_field("Active")
@@ -379,11 +442,19 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
 
     else
         # All nodes are active
-        if matrix_update
+        if moduli_changed
+            # every node changed: from a blank slate, not incremental
+            @timeit "rebuild matrix (moduli)" begin
+                rebuild_matrix_with_moduli!(active_nodes)
+                K = Data_Manager.get_stiffness_matrix()
+            end
+        elseif matrix_update
             @timeit "update matrix (all active)" begin
                 compute_matrix(active_nodes)
                 K = Data_Manager.get_stiffness_matrix()
             end
+        end
+        if moduli_changed || matrix_update
             # the solver caches K and its factorization: drop them for the new matrix
             displacement_solver_cache.K_active_cached = nothing
         end
@@ -417,7 +488,7 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
     active_list = Data_Manager.get_field("Active")
     active_nodes = find_active_nodes(active_list, active_nodes, 1:nnodes)
 
-    compute_parabolic_problems_after_model_evaluation(active_nodes, run, dt)
+    compute_parabolic_problems_after_model_evaluation(active_nodes, run, dt_thermal)
 
     @. velocities = (uNP1 - uN) / dt
     ws.K = K

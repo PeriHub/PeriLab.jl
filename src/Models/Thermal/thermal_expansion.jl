@@ -18,7 +18,8 @@ export fields_for_local_synchronization
 export compute_model
 export init_model
 
-using ......ParameterSpec: @params, register_thermal
+using ......ParameterSpec: @params, register_thermal, ParseContext, add_error!, join_path
+import ......ParameterSpec: check!
 @params "Thermal strain from the change of temperature" struct ThermalExpansionParams
     "[Thermal expansion](https://en.wikipedia.org/wiki/Thermal_expansion) coefficient, the thermal strain per temperature change: one value, or one per direction"
     thermal_expansion_coefficient::Union{Float64,
@@ -26,7 +27,46 @@ using ......ParameterSpec: @params, register_thermal
     "Temperature without thermal strain; 0 if not given"
     reference_temperature::Union{Nothing,Float64} = opt("Reference Temperature";
                                                         default = nothing)
+    "Temperature below which a node keeps its stress (liquid nodes are stress-free in the current configuration; additive prints: Tg or crystallisation temperature). Enables residual stresses with the Linear Static Matrix Based solver (node field Stress-Free Strain)"
+    solidification_temperature::Union{Nothing,Float64} = opt("Solidification Temperature";
+                                                             default = nothing)
+    "Viscosity of the melt at the Melt Temperature (stress unit × s, e.g. 1e-3 MPa s = 1000 Pa s). Switches on the viscous melt above the Solidification Temperature (Tg): Maxwell relaxation of the stress with the WLF viscosity through (Tg, Viscosity at Solidification) and (Melt Temperature, Melt Viscosity), not below this value"
+    melt_viscosity::Union{Nothing,Float64} = opt("Melt Viscosity"; default = nothing,
+                                                 min = 0.0)
+    "Temperature of the Melt Viscosity, e.g. the print temperature"
+    melt_temperature::Union{Nothing,Float64} = opt("Melt Temperature"; default = nothing)
+    "Viscosity at the Solidification Temperature (Tg) of the WLF equation, required with Melt Viscosity (stress unit × s, e.g. 1e6 MPa s = 1e12 Pa s)"
+    viscosity_at_solidification::Union{Nothing,Float64} = opt("Viscosity at Solidification";
+                                                              default = nothing, min = 0.0)
+    "Constant C1 of the WLF equation log10(η/η_s) = -C1 (T - T_s) / (C2 + T - T_s); C2 follows from the melt point"
+    wlf_c1::Float64 = opt("WLF C1"; default = 17.44, min = 0.0)
 end
+
+function check!(p::ThermalExpansionParams, path::String, ctx::ParseContext)
+    p.melt_viscosity === nothing && return nothing
+    p.solidification_temperature === nothing &&
+        add_error!(ctx, join_path(path, "Melt Viscosity"),
+                   "needs a Solidification Temperature (Tg)")
+    p.viscosity_at_solidification === nothing &&
+        add_error!(ctx, join_path(path, "Melt Viscosity"),
+                   "needs a Viscosity at Solidification")
+    p.melt_temperature === nothing &&
+        add_error!(ctx, join_path(path, "Melt Viscosity"), "needs a Melt Temperature")
+    (p.melt_temperature === nothing || p.solidification_temperature === nothing ||
+     p.viscosity_at_solidification === nothing) && return nothing
+    p.melt_temperature > p.solidification_temperature ||
+        add_error!(ctx, join_path(path, "Melt Temperature"),
+                   "must be above the Solidification Temperature")
+    p.wlf_c1 > log10(p.viscosity_at_solidification / p.melt_viscosity) ||
+        add_error!(ctx, join_path(path, "WLF C1"),
+                   "must be larger than log10(Viscosity at Solidification / Melt Viscosity), else no WLF curve passes through both points")
+    return nothing
+end
+
+"Eigenstrain field of the residual stresses (Static_Thermomechanics.STRESS_FREE_STRAIN)."
+const STRESS_FREE_STRAIN = "Stress-Free Strain"
+"Temperature of the last mechanical state (Static_Thermomechanics.MECHANICAL_TEMPERATURE)."
+const MECHANICAL_TEMPERATURE = "Mechanical Temperature"
 __init__() = register_thermal("Thermal Expansion", ThermalExpansionParams)
 function thermal_expansion_matrix(alpha::T,
                                   ::Val{2}) where {T<:Union{Float64,Vector{Float64}}}
@@ -69,6 +109,16 @@ function init_model(nodes::AbstractVector{Int64}, p::ThermalExpansionParams, the
                     block::Int64)
     if p.reference_temperature === nothing
         @warn "No reference temperature defined. Assuming 0"
+    end
+    if p.solidification_temperature !== nothing
+        dof = Data_Manager.get_dof()
+        Data_Manager.create_constant_node_tensor_field(STRESS_FREE_STRAIN, Float64, dof)
+        # NaN: no mechanical state yet, the first static step sets the node stress-free
+        Data_Manager.create_constant_node_scalar_field(MECHANICAL_TEMPERATURE,
+                                                       Float64) .= NaN
+        # reference of the zero energy control force, set with ε* (Static_Thermomechanics)
+        Data_Manager.create_constant_bond_vector_state("Zero Energy Reference", Float64,
+                                                       dof)
     end
 end
 
@@ -136,7 +186,9 @@ function thermal_expansion!(nodes::AbstractVector{Int64},
                              thermal_expansion_matrix(alpha, Val(D)),
                              Data_Manager.get_field("Bond Geometry")::BondVectorState{Float64,
                                                                                       D},
-                             undeformed_bond_length, D)
+                             undeformed_bond_length, D,
+                             Data_Manager.has_key(STRESS_FREE_STRAIN) ?
+                             Data_Manager.get_field(STRESS_FREE_STRAIN) : nothing)
     return nothing
 end
 
@@ -166,28 +218,34 @@ function apply_thermal_expansion!(deformed_bond::BondVectorState{Float64,D},
                                   alpha_mat::AbstractMatrix{Float64},
                                   undeformed_bond::BondVectorState{Float64},
                                   undeformed_bond_length::BondScalarState{Float64},
-                                  dof::Int64) where {D}
+                                  dof::Int64,
+                                  eps_star::Union{Nothing,NodeTensorField{Float64}} = nothing) where {D}
     # Precompute average thermal expansion coefficient
     avg_alpha = sum(alpha_mat) / dof
 
     for iID in nodes
         temp_diff::Float64 = temperature_NP1[iID] - ref_temp
 
-        # Skip if no temperature difference
-        if iszero(temp_diff)
-            continue
+        if eps_star === nothing
+            # Skip if no temperature difference
+            iszero(temp_diff) && continue
+            @inbounds @fastmath @views for jID in eachindex(undeformed_bond[iID])
+                xi = undeformed_bond[iID][jID]
+                deformed_bond[iID][jID] -= SVector(ntuple(j -> temp_diff *
+                                                               alpha_mat[j, j] *
+                                                               xi[j], Val(D)))
+            end
+            deformed_bond_length[iID] .-= avg_alpha * temp_diff .*
+                                          undeformed_bond_length[iID]
+        else
+            # eigenstrain ε_th + ε*; the length follows the vector (ε* has shear terms)
+            eigen = SMatrix{D,D}(alpha_mat) * temp_diff +
+                    SMatrix{D,D}(view(eps_star, iID, 1:D, 1:D))
+            @inbounds for jID in eachindex(undeformed_bond[iID])
+                deformed_bond[iID][jID] -= eigen * undeformed_bond[iID][jID]
+                deformed_bond_length[iID][jID] = norm(deformed_bond[iID][jID])
+            end
         end
-
-        # Apply thermal expansion to bond vectors
-        @inbounds @fastmath @views for jID in eachindex(undeformed_bond[iID])
-            xi = undeformed_bond[iID][jID]
-            deformed_bond[iID][jID] -= SVector(ntuple(j -> temp_diff * alpha_mat[j, j] *
-                                                           xi[j], Val(D)))
-        end
-
-        # Apply thermal expansion to bond lengths
-        deformed_bond_length[iID] .-= avg_alpha * temp_diff .*
-                                      undeformed_bond_length[iID]
     end
 
     return nothing
