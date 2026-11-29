@@ -252,6 +252,9 @@ MPI.Init()
         @testset "Logging" begin
             include("unit_tests/IO/ut_logging.jl")
         end
+        @testset "ut_run_guards" begin
+            include("unit_tests/IO/ut_run_guards.jl")
+        end
     end
 
     Logging.disable_logging(Logging.Debug)
@@ -325,6 +328,9 @@ MPI.Init()
         end
         @testset "test_thermal_flow" begin
             include("fullscale_tests/test_thermal_flow/test_thermal_flow.jl")
+        end
+        @testset "test_thermal_guards" begin
+            include("fullscale_tests/test_thermal_guards/test_thermal_guards.jl")
         end
         @testset "test_stvd_flow" begin
             include("fullscale_tests/test_stvd_flow/test_stvd_flow.jl")

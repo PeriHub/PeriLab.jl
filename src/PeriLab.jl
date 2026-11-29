@@ -171,7 +171,10 @@ function parse_commandline(ARGS)
         help = "report unknown input keys as warnings instead of errors"
         action = :store_true
         "--json_schema"
-        help = "print the JSON Schema of the input deck and exit"
+        help = "print the JSON Schema of the input deck (all parameters, also of loaded licensed models) and exit"
+        action = :store_true
+        "--version"
+        help = "print the PeriLab version, commit and loaded licensed modules and exit"
         action = :store_true
         "filenames"
         nargs = '*'
@@ -193,6 +196,46 @@ function print_json_schema(io::Base.IO = stdout)
     println(io)
 end
 
+"Loads the licensed models (if a license is configured) and returns their module names."
+function load_licensed_models()
+    MF = Solver_Manager.Model_Factory
+    modules = vcat(MF.Additive.load_licensed_models(), MF.Thermal.load_licensed_models())
+    return unique(String[m isa AbstractDict ? string(get(m, "Module Name", m)) : string(m)
+                         for m in modules])
+end
+
+"Names of the licensed modules loaded so far."
+function loaded_licensed_models()
+    MF = Solver_Manager.Model_Factory
+    return unique(String[m isa AbstractDict ? string(get(m, "Module Name", m)) : string(m)
+                         for m in vcat(MF.Additive.licensed, MF.Thermal.licensed)])
+end
+
+"""
+	parameter_schema()
+
+All parameters of the input deck as one JSON Schema document (a `Dict`): keys, types,
+defaults, allowed values, `x-perilab-when` dependencies and descriptions of the models
+(also of the licensed models, which are loaded first), solvers, compute classes,
+discretization and outputs. `PeriLab --json_schema` prints it.
+"""
+function parameter_schema()
+    load_licensed_models()
+    # invokelatest: the licensed models define their types and methods at runtime
+    return Base.invokelatest(to_json_schema, InputDeck.PeriLabInput)
+end
+
+"""
+	version_info()
+
+`PeriLab <version> commit=<sha>[-dirty] licensed_modules=<names>`, after loading the
+licensed modules (`PeriLab --version`).
+"""
+function version_info()
+    licensed = load_licensed_models()
+    return "PeriLab $PERILAB_VERSION commit=$(Logging_Module.git_commit(joinpath(@__DIR__, ".."))) licensed_modules=$(join(licensed, ','))"
+end
+
 """
 	main()
 
@@ -202,12 +245,13 @@ This function serves as the entry point for the PeriLab application. It calls th
 """
 function (@main)(ARGS)
     parsed_args = parse_commandline(ARGS)
+    if parsed_args["version"]
+        println(version_info())
+        return 0
+    end
     if parsed_args["json_schema"]
-        # the licensed models register their parameters when loaded; invokelatest
-        # because their types and methods are defined at runtime
-        Solver_Manager.Model_Factory.Additive.load_licensed_models()
-        Solver_Manager.Model_Factory.Thermal.load_licensed_models()
-        Base.invokelatest(print_json_schema)
+        JSON.json(stdout, parameter_schema())
+        println()
         return 0
     end
     MPI.Init()
@@ -441,6 +485,10 @@ function run(filename::String;
     reset_timer!()
     t0 = time()
     exit_code = 0
+    error_message = ""
+    unexpected = nothing
+    Logging_Module.reset_run_stats!()
+    Helpers.NAN_DETECTED[] = false
     previous_logger = global_logger()
     @timeit "PeriLab" begin
         if !MPI.Initialized()
@@ -459,7 +507,7 @@ function run(filename::String;
                 @warn "Silent and debug mode currently cannot be used at the same time."
                 silent = false
             end
-            Logging_Module.init_logging(filename, debug, silent, rank, size)
+            Logging_Module.init_logging(filename, debug, silent, rank, size, output_dir)
 
             if rank == 0
                 if !silent
@@ -594,11 +642,14 @@ function run(filename::String;
             # an @abort inside a Threads.@threads loop arrives wrapped
             e isa CompositeException && (e = first(e.exceptions))
             e isa TaskFailedException && (e = e.task.exception)
+            error_message = e isa PeriLabError ? string(e.msg) :
+                            e isa InterruptException ? "interrupted" : sprint(showerror, e)
             if e isa InterruptException
                 @info "PeriLab was interrupted"
             elseif !isa(e, PeriLabError)
                 Logging_Module.print_exception(e, catch_backtrace())
-                rethrow(e)
+                # thrown again after the summary is written
+                unexpected = e
             end
         finally
             if !isnothing(result_files)
@@ -607,6 +658,8 @@ function run(filename::String;
             end
             # ponytail: the other ranks may be stuck in a collective, so no merge after an error
             if size > 1 && exit_code != 0
+                write_summary(exit_code, error_message, size, t0, result_files, output_dir,
+                              false, silent)
                 # the abort ends the process at once; buffered error messages would be lost
                 flush(stderr)
                 MPI.Abort(comm, exit_code)
@@ -635,8 +688,39 @@ function run(filename::String;
     end
     @info Dates.format(Dates.now(), "yyyy-mm-dd HH:MM:SS")
     @info "PeriLab finished in $(ceil(time() - t0))s"
+    # a dry run deletes its results
+    write_summary(exit_code, error_message, MPI.Comm_size(MPI.COMM_WORLD), t0,
+                  dry_run ? nothing : result_files, output_dir,
+                  MPI.Comm_size(MPI.COMM_WORLD) > 1, silent)
+    Logging_Module.restore_stderr()
     global_logger(previous_logger)
+    isnothing(unexpected) || throw(unexpected)
     return exit_code
+end
+
+"""
+    write_summary(exit_code, error_message, ranks, t0, result_files, output_dir, merged, silent)
+
+The `[Summary]` lines at the end of the log (`Logging_Module.write_summary`); the result
+files are the merged Exodus files in `output_dir` if `merged`.
+"""
+function write_summary(exit_code, error_message, ranks, t0, result_files, output_dir,
+                       merged::Bool, silent::Bool)
+    outputs = String[]
+    for f in something(result_files, Dict[])
+        push!(outputs,
+              merged && f["type"] == "Exodus" ?
+              joinpath(output_dir, split(basename(f["filename"]), ".")[1] * ".e") :
+              f["filename"])
+    end
+    Logging_Module.write_summary(; status = exit_code == 0 ? "completed" : "aborted",
+                                 error = error_message,
+                                 commit = Logging_Module.git_commit(joinpath(@__DIR__,
+                                                                             "..")),
+                                 licensed = loaded_licensed_models(), ranks = ranks,
+                                 runtime = time() - t0, outputs = outputs,
+                                 nan_detected = Helpers.NAN_DETECTED[],
+                                 silent = silent)
 end
 
 end # module

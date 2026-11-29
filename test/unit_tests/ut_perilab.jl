@@ -15,11 +15,13 @@ end
     @test PeriLab.parse_commandline([]) ==
           Dict("dry_run" => false, "reload" => false, "examples" => false,
                "verbose" => false, "output_dir" => "", "filenames" => [], "silent" => false,
-               "debug" => false, "no_strict" => false, "json_schema" => false)
+               "debug" => false, "no_strict" => false, "json_schema" => false,
+               "version" => false)
     @test PeriLab.parse_commandline(["Test.yaml", "-r", "-v", "-d", "-s", "-o", "folder"]) ==
           Dict("dry_run" => false, "reload" => true, "examples" => false, "verbose" => true,
                "output_dir" => "folder", "filenames" => ["Test.yaml"], "silent" => true,
-               "debug" => true, "no_strict" => false, "json_schema" => false)
+               "debug" => true, "no_strict" => false, "json_schema" => false,
+               "version" => false)
 end
 
 @testset "ut_main" begin

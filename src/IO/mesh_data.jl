@@ -15,7 +15,7 @@ import .Bond_Filter: apply_bond_filters
 # include("volume.jl")
 # include("gcode.jl")
 using ..Helpers: fastdot, get_nearest_neighbors, find_inverse_bond_id
-using ..Logging_Module: print_table
+using ..Logging_Module: print_table, RUN_STATS
 using ..InputDeck: BlockParams, block_by_id, block_angles, PeriLabInput,
                    SurfaceExtrusionParams, mesh_scaling
 using ..Geometry: bond_geometry!
@@ -85,6 +85,7 @@ function init_data(input::PeriLabInput,
                 fem_active = true
             end
 
+            RUN_STATS["nodes"] = length(mesh[!, "x"])
             data = ["Mesh input overview" "" ""
                     "Number of nodes" "."^10 length(mesh[!, "x"])
                     "Geometrical degrees of freedoms" "."^10 dof]

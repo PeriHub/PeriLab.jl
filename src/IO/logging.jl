@@ -10,6 +10,7 @@ using DataFrames
 using LibGit2
 using PrettyTables
 using Dates
+using Printf
 
 using ..Data_Manager
 using ..PeriLabExceptions: PeriLabError
@@ -19,39 +20,27 @@ export get_current_git_info
 export get_log_stream
 
 log_file::String = ""
+# stderr before silent mode redirected it to the log (`restore_stderr`)
+const previous_stderr = Ref{Any}(nothing)
+# run statistics for the summary at the end of the log (`write_summary`)
+const RUN_STATS = Dict{String,Any}()
 # the one handle all log writers share; separate handles would overwrite each other
 log_stream::Union{Nothing,IOStream} = nothing
 
 """
-    set_log_file(filename::String)
+    set_log_file(filename::String, debug::Bool, rank::Int64, size::Int64, output_dir::String = "")
 
-Set the log file.
-
-# Arguments
-- `filename::String`: The filename.
-# Returns
-- `log_file::String`: The log file.
+The log file `<deck>_<timestamp>.log`, in `output_dir` if one is given (with the results of
+the run), else next to the input deck. Under MPI only rank 0 logs (`""` for the others),
+in debug mode every rank (`<deck>_<timestamp>_<size>.<rank>.log`).
 """
-function set_log_file(filename::String, debug::Bool, rank::Int64, size::Int64)
-    if size > 1
-        if debug
-            return split(filename, ".yaml")[1] *
-                   "_" *
-                   Dates.format(Dates.now(), "yyyy_mm_dd_HH_MM_SS") *
-                   "_$size.$rank.log"
-        elseif rank == 0
-            return split(filename, ".yaml")[1] *
-                   "_" *
-                   Dates.format(Dates.now(), "yyyy_mm_dd_HH_MM_SS") *
-                   ".log"
-        else
-            return ""
-        end
-    end
-    return split(filename, ".yaml")[1] *
-           "_" *
-           Dates.format(Dates.now(), "yyyy_mm_dd_HH_MM_SS") *
-           ".log"
+function set_log_file(filename::String, debug::Bool, rank::Int64, size::Int64,
+                      output_dir::String = "")
+    size > 1 && !debug && rank != 0 && return ""
+    stem = split(filename, ".yaml")[1]
+    isempty(output_dir) || (stem = joinpath(output_dir, basename(stem)))
+    stamp = Dates.format(Dates.now(), "yyyy_mm_dd_HH_MM_SS")
+    return size > 1 && debug ? "$(stem)_$(stamp)_$size.$rank.log" : "$(stem)_$(stamp).log"
 end
 
 """
@@ -93,6 +82,7 @@ Logging.min_enabled_level(l::AbortLogger) = Logging.min_enabled_level(l.logger)
 Logging.shouldlog(l::AbortLogger, args...) = Logging.shouldlog(l.logger, args...)
 Logging.catch_exceptions(::AbortLogger) = false
 function Logging.handle_message(l::AbortLogger, level, message, args...; kwargs...)
+    level == Logging.Warn && (RUN_STATS["warnings"] = get(RUN_STATS, "warnings", 0) + 1)
     Logging.handle_message(l.logger, level, message, args...; kwargs...)
     level >= Logging.Error && throw(PeriLabError("Fatal", string(message)))
 end
@@ -194,9 +184,9 @@ function progress_filter(log_args)
 end
 
 """
-    init_logging(filename::String, debug::Bool, silent::Bool, rank::Int64, size::Int64)
+    init_logging(filename::String, debug::Bool, silent::Bool, rank::Int64, size::Int64, output_dir::String = "")
 
-Initialize the logging.
+Initialize the logging; the log file is written to `output_dir` if one is given.
 
 # Arguments
 - `filename::String`: The filename.
@@ -205,7 +195,8 @@ Initialize the logging.
 - `rank::Int64`: The rank.
 - `size::Int64`: The size.
 """
-function init_logging(filename::String, debug::Bool, silent::Bool, rank::Int64, size::Int64)
+function init_logging(filename::String, debug::Bool, silent::Bool, rank::Int64, size::Int64,
+                      output_dir::String = "")
     global log_file, log_stream
 
     filedirectory = dirname(filename)
@@ -215,8 +206,16 @@ function init_logging(filename::String, debug::Bool, silent::Bool, rank::Int64, 
     if !isdir(filedirectory)
         return
     end
+    # the log goes into the output folder, which may not exist yet
+    if !isempty(output_dir)
+        try
+            mkpath(output_dir)
+        catch
+            isdir(output_dir) || (output_dir = "") # another rank may have created it
+        end
+    end
 
-    log_file = set_log_file(filename, debug, rank, size)
+    log_file = set_log_file(filename, debug, rank, size, output_dir)
 
     if log_file == ""
         # MPI ranks without their own log file only report errors
@@ -246,6 +245,7 @@ function init_logging(filename::String, debug::Bool, silent::Bool, rank::Int64, 
             println(io, "[", args.level, "] ", args.message)
         end
         if silent
+            previous_stderr[] = stderr
             redirect_stderr(log_stream)
             demux_logger = TeeLogger(MinLevelLogger(file_logger, Logging.Debug))
         else
@@ -255,6 +255,74 @@ function init_logging(filename::String, debug::Bool, silent::Bool, rank::Int64, 
         end
     end
     global_logger(AbortLogger(demux_logger))
+end
+
+"Ends the redirection of stderr to the log of a silent run, so the summary stays last."
+function restore_stderr()
+    isnothing(previous_stderr[]) && return
+    redirect_stderr(previous_stderr[])
+    previous_stderr[] = nothing
+end
+
+"Resets the statistics of `write_summary` at the start of a run."
+function reset_run_stats!()
+    empty!(RUN_STATS)
+    merge!(RUN_STATS,
+           Dict{String,Any}("warnings" => 0, "steps" => 0, "dt_min" => Inf,
+                            "dt_max" => 0.0, "nodes" => 0))
+end
+
+"Counts a computed time step of size `dt` (`write_summary`)."
+function count_step!(dt::Float64)
+    RUN_STATS["steps"] = get(RUN_STATS, "steps", 0) + 1
+    RUN_STATS["dt_min"] = min(get(RUN_STATS, "dt_min", Inf), dt)
+    RUN_STATS["dt_max"] = max(get(RUN_STATS, "dt_max", 0.0), dt)
+end
+
+"""
+    git_commit(repo_path)
+
+`<sha>` or `<sha>-dirty` of the PeriLab checkout at `repo_path`; without one (package,
+compiled app) the build's `PERILAB_COMMIT` environment variable, else `"unknown"`.
+"""
+function git_commit(repo_path::AbstractString)
+    try
+        repo = LibGit2.GitRepo(repo_path)
+        sha = string(LibGit2.head_oid(repo))[1:9]
+        return LibGit2.isdirty(repo) ? sha * "-dirty" : sha
+    catch
+        return get(ENV, "PERILAB_COMMIT", "unknown")
+    end
+end
+
+"""
+    write_summary(; status, error, commit, licensed, ranks, runtime, outputs, nan_detected, silent)
+
+Writes the machine-readable run summary as the last lines of the log (and the console
+unless `silent`), also after an abort:
+
+    [Summary] status=completed|aborted error="<first error line>"
+    [Summary] commit=<sha>[-dirty] licensed_modules=<names> ranks=<n> nodes=<n>
+    [Summary] steps=<n> dt_min=<s> dt_max=<s> runtime_s=<s> warnings=<n> nan_detected=false
+    [Summary] outputs=<file1>,<file2>
+"""
+function write_summary(; status::String, error::AbstractString = "", commit::String,
+                       licensed::Vector{String}, ranks::Int64, runtime::Float64,
+                       outputs::Vector{String}, nan_detected::Bool, silent::Bool)
+    isnothing(log_stream) && return # MPI ranks without a log
+    s = RUN_STATS
+    message = replace(first(split(strip(error), '\n'; limit = 2)), '"' => '\'')
+    dt_min = get(s, "dt_min", Inf)
+    lines = ["[Summary] status=$status error=\"$message\"",
+        "[Summary] commit=$commit licensed_modules=$(join(licensed, ',')) ranks=$ranks nodes=$(get(s, "nodes", 0))",
+        @sprintf("[Summary] steps=%d dt_min=%.6e dt_max=%.6e runtime_s=%.1f warnings=%d nan_detected=%s",
+                 get(s, "steps", 0), isfinite(dt_min) ? dt_min : 0.0,
+                 get(s, "dt_max", 0.0), runtime, get(s, "warnings", 0), nan_detected),
+        "[Summary] outputs=$(join(outputs, ','))"]
+    for io in (silent ? (log_stream,) : (log_stream, stdout))
+        foreach(line -> println(io, line), lines)
+        flush(io)
+    end
 end
 
 function get_current_git_info(repo_path::AbstractString, rank::Int64)

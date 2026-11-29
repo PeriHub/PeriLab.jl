@@ -13,6 +13,7 @@ using TimerOutputs: @timeit
 using ...Data_Manager
 using ...PeriLabExceptions: @abort
 using ...Helpers: check_inf_or_nan, progress_bar
+using ...Logging_Module: count_step!
 using Printf: @sprintf
 using ProgressBars: set_multiline_postfix, set_postfix
 using ...InputDeck: SolverParams, SolverOptions, CalculationOptions
@@ -372,6 +373,7 @@ function step_loop(ws, iter, run::SolverRun, ctx::SolverContext, result_files,
             Data_Manager.reset_NP1()
             return result_files, (clock, result)
         end
+        count_step!(dt)
         if damage_models
             max_damage = max_active_damage()
             if max_damage > run.params.maximum_damage

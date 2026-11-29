@@ -26,6 +26,11 @@ All notable changes to this project will be documented in this file.
 - A docstring above an `@params` field is its description
 - Section and model descriptions: `@params "Description" struct ...` describes a section or model; the JSON Schema, `describe` and the generated input reference show it. Every section, model and key of the input deck now has a description, and a unit test keeps it that way
 - `Fallback` in a solver section: a step the solver cannot compute (Static without convergence, Linear Static Matrix Based when damage starts) is recomputed by the fallback solver, which runs to the final time of the step. Outputs keep their time interval over the switch; `Fallback Output Frequency` and `Fallback Number of Output Steps` in an output set the frequency for the fallback steps
+- Run summary: every run (also after an abort, also in silent mode) ends its log with `[Summary]` lines: status and first error, commit, licensed modules, ranks, nodes, time steps with dt range, runtime, number of warnings, `nan_detected`, output files; the API returns it with the job
+- `PeriLab --version` / `PeriLab.version_info()`: version, commit and loaded licensed modules; `PeriLab.parameter_schema()`: the JSON Schema of `--json_schema` with the licensed models loaded
+- API: `POST /validate` runs a dry run on an uploaded deck and returns errors, warnings and estimates; `/health` reports the PeriLab commit, licensed modules and the size of `/dev/shm` (start the container with `--shm-size=8g`, Docker's 64 MB make parallel MPI jobs die with SIGBUS); the image takes the commit as build argument `PERILAB_COMMIT`
+- Models can declare the pre-calculations they need (`required_pre_calculations(part)` in their module); they are switched on automatically, also in solver steps with `Pre Calculation Models: false`. The correspondence `Thermal Flow` needs no `Pre Calculation` section anymore
+- Material parameters given as a table over a node field (e.g. `Young's Modulus` over `Crystallinity`) are output fields named by their key, also if the material starts only in a later solver step
 
 ### Changed
 
@@ -53,6 +58,13 @@ All notable changes to this project will be documented in this file.
 - `Compute Class`, `Calculation Type` and model reduction `Type` only accept their fixed values (an unknown value failed or was ignored at run time); a compute class without the `Block`, `Node Set` or `X`/`Y` its class needs is an input error
 - Keys that were never read are removed: `UMAT name`, `VUMAT name`, `HETVAL name` (PeriLab always calls `umat_`, `vumat_`, `hetval_`) and `Scale` in `Gcode`
 - `Overwrite Mesh` in `Gcode` is optional (default `true`); with `false` an existing `.txt` mesh from a previous run is read instead of the G-code
+- The log file is written into `output_dir` when one is given (with the results), otherwise next to the input deck as before
+- A step that fails without a `Fallback` solver (Static without convergence, damage in Linear Static Matrix Based, BiCGStab without convergence) aborts the run (exit code 1) instead of silently skipping the rest of the solver step
+- The `Static` solver aborts under MPI: NLsolve decided convergence per rank, the ranks got out of step and hung; every converged static step is logged with its iterations and residual
+- NaN or Inf in an output field at an active node, or in a global output, aborts the run (all solvers); a global force output that jumps above 100 times its earlier maximum warns
+- `Thermal Flow` `Bond based` with `Horizon Mesh Scaling`: an isotropic scaling uses the physical horizon δ/s in the kernel (the conductivity was too small by s⁴); an anisotropic scaling aborts (the scalar kernel cannot represent it, the conductivity was off by up to 200×), use `Type: Correspondence` with `Zero Energy Control: Global`
+- Correspondence `Thermal Flow`: the zero energy cap uses the scaled (ellipsoidal) neighborhood, the stabilization was switched off nearly completely by a strong `Horizon Mesh Scaling`; the critical time step is estimated from the correspondence operator (shape tensors, zero energy stiffness) instead of the bond-based kernel, which overestimated it up to 100×. The bond-based estimate uses the scaled horizon
+- `Zero Energy Control` on a non-correspondence material warns that it is ignored
 
 ## [2.2.5] - 2026-09-21
 
