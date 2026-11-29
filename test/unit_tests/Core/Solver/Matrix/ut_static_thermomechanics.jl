@@ -121,6 +121,15 @@ end
             @test f[old] ≈ f_old rtol = 1e-12
             @test norm(f[1]) < 1e-12
         end
+        @testset "$(D)D singular zero energy stiffness (planar family): no NaN" begin
+            Zn = copy(Z_new)
+            Z_new .= 0.0 # K⁻¹ = 0 of a singular shape tensor gives Z = 0
+            sigma, f = step(; T = 50.0, T_mech = 50.0)
+            Z_new .= Zn
+            @test all(isfinite, sigma)
+            @test all(x -> all(isfinite, x), f)
+            @test maximum(norm, f) == 0.0
+        end
         @testset "$(D)D the thermal increment of the step loads the node" begin
             sigma, _ = step(; T = 40.0, T_mech = 50.0)
             @test sigma ≈ sigma_n + tens(C0 * voigt(alpha * 10.0 * I(D))) rtol = 1e-12

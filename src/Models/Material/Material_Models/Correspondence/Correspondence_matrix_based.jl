@@ -578,6 +578,9 @@ function init_matrix(use_block_style::Bool = true, include_zero_energy::Bool = t
     nodes = collect(1:Data_Manager.get_nnodes())
     dof::Int64 = Data_Manager.get_dof()
     nnodes = length(nodes)
+    # rotational symmetry: the matrix has rows and columns of the ghosts as well (folded
+    # onto the slice by the solver); only the slice nodes assemble their families
+    matrix_nodes = collect(1:matrix_node_count())
 
     bond_geometry = Data_Manager.get_field("Bond Geometry")
     inverse_shape_tensor = Data_Manager.get_field("Inverse Shape Tensor")
@@ -606,7 +609,7 @@ function init_matrix(use_block_style::Bool = true, include_zero_energy::Bool = t
                                                                        2))
     bond_damage = Data_Manager.get_field("Bond Damage", "NP1")
 
-    C_voigt_trafo = _apply_rotation(C_voigt, dof, nnodes)
+    C_voigt_trafo = _apply_rotation(C_voigt, dof, length(matrix_nodes))
     C_voigt_old .= C_voigt_trafo
 
     use_zero_energy,
@@ -623,7 +626,7 @@ function init_matrix(use_block_style::Bool = true, include_zero_energy::Bool = t
         @info "Build sparsity pattern"
         K_sparse, K_colptr,
         K_rowval = build_sparsity_and_map(nodes, nlist,
-                                          nnodes,
+                                          length(matrix_nodes),
                                           dof)
     end
     Data_Manager.set_stiffness_matrix(K_sparse)
@@ -631,12 +634,13 @@ function init_matrix(use_block_style::Bool = true, include_zero_energy::Bool = t
 
     # Allocate CB tensors once with exact neighbor count — cached in Data_Manager
     all_CB_tensors = [zeros(Float64, number_of_neighbors[i], dof, dof, dof)
-                      for i in 1:nnodes]
+                      for i in matrix_nodes]
     Data_Manager.set_cb_tensors(all_CB_tensors)
     assemble || return nothing
     @info "Assemble matrix"
     @timeit "assemble" assemble_stiffness_with_zero_energy(K_sparse, K_colptr, K_rowval,
-                                                           all_CB_tensors, nodes, nodes,
+                                                           all_CB_tensors, matrix_nodes,
+                                                           nodes,
                                                            dof, C_voigt_trafo,
                                                            inverse_shape_tensor,
                                                            number_of_neighbors, nlist,
@@ -653,8 +657,7 @@ function compute_model(nodes::AbstractVector{Int64},
     unodes = get_stiffness_update_nodes(nodes)
 
     dof = Data_Manager.get_dof()
-    nnodes = Data_Manager.get_nnodes()
-    all_nodes = collect(1:nnodes)
+    all_nodes = collect(1:matrix_node_count())
 
     bond_geometry = Data_Manager.get_field("Bond Geometry")
     inverse_shape_tensor = Data_Manager.get_field("Inverse Shape Tensor")
@@ -670,7 +673,8 @@ function compute_model(nodes::AbstractVector{Int64},
              Data_Manager.get_field("Zero Energy Stiffness") : nothing
 
     if include_zero_energy && zStiff !== nothing
-        Zero_Energy_Control.create_zero_energy_mode_stiffness!(nodes, dof, C_voigt,
+        Zero_Energy_Control.create_zero_energy_mode_stiffness!(nodes, dof,
+                                                               zero_energy_gradient(C_voigt),
                                                                inverse_shape_tensor, zStiff)
     end
 
@@ -753,7 +757,7 @@ regular, damage-aware material point Verlet computation instead.
 function rebuild_matrix!(active_nodes::AbstractVector{Int64},
                          include_zero_energy::Bool = true)
     dof = Data_Manager.get_dof()
-    all_nodes = collect(1:Data_Manager.get_nnodes())
+    all_nodes = collect(1:matrix_node_count())
 
     bond_geometry = Data_Manager.get_field("Bond Geometry")
     inverse_shape_tensor = Data_Manager.get_field("Inverse Shape Tensor")
@@ -800,7 +804,8 @@ function rebuild_matrix_with_moduli!(active_nodes::AbstractVector{Int64})
     zero_energy = Data_Manager.has_key("Zero Energy Stiffness")
     if zero_energy
         zStiff = Data_Manager.get_field("Zero Energy Stiffness")
-        Zero_Energy_Control.create_zero_energy_mode_stiffness!(active_nodes, dof, C_voigt,
+        Zero_Energy_Control.create_zero_energy_mode_stiffness!(active_nodes, dof,
+                                                               zero_energy_gradient(C_voigt),
                                                                inverse_shape_tensor, zStiff)
         Data_Manager.get_field("Old Zero Energy Stiffness")[active_nodes, :,
                                                             :] .= zStiff[active_nodes,
@@ -857,6 +862,19 @@ function _setup_zero_energy(nodes, dof, C_voigt_trafo, inverse_shape_tensor,
         end
     end
     return use_zero_energy, zStiff
+end
+
+"The Hooke matrices of the zero energy control: with material rotation its rotated copy."
+function zero_energy_gradient(C_voigt)
+    Data_Manager.has_key("Zero Energy Material Gradient") ?
+    Data_Manager.get_field("Zero Energy Material Gradient") :
+    C_voigt
+end
+
+"Nodes of the stiffness matrix: the local nodes, with rotational symmetry also the ghosts."
+function matrix_node_count()
+    n = Data_Manager.get_nnodes()
+    return Data_Manager.has_rotational_symmetry() ? n + Data_Manager.get_num_responder() : n
 end
 
 function get_stiffness_update_nodes(nodes::AbstractVector{Int64})

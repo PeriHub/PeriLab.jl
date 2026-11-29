@@ -171,8 +171,10 @@ function update_mechanical_state!(eps_star::AbstractArray{Float64,3}, ref,
             end
             continue
         end
-        A = a * (SMatrix{D,D}(view(Z_new, i, 1:D, 1:D)) \
-             SMatrix{D,D}(view(Z_old, i, 1:D, 1:D)))
+        Zn = SMatrix{D,D}(view(Z_new, i, 1:D, 1:D))
+        # Z = 0 (singular shape tensor, e.g. a planar family: K⁻¹ = 0): no force to carry
+        A = iszero(Zn) ? zero(SMatrix{D,D,Float64}) :
+            a * (Zn \ SMatrix{D,D}(view(Z_old, i, 1:D, 1:D)))
         H_old = displacement_gradient(i, ui, u, nlist, bond_geometry, omega, bond_damage_N,
                                       volume,
                                       bond_inverse_shape_tensor(i, nlist, bond_geometry,
@@ -188,6 +190,31 @@ function update_mechanical_state!(eps_star::AbstractArray{Float64,3}, ref,
     return nothing
 end
 
+"""
+    sync_rotated_hooke!(nodes)
+
+Material rotation: the zero energy control evaluates its stiffness from a rotated copy of
+the Hooke matrices ("Zero Energy Material Gradient"); it has to follow the Hooke matrices
+of `nodes` when they change (moduli tables, viscous melt), or the forces and the
+stiffness matrix disagree.
+"""
+function sync_rotated_hooke!(nodes::AbstractVector{Int64})
+    Data_Manager.has_key("Zero Energy Material Gradient") || return nothing
+    Zero_Energy_Control.Global_Zero_Energy_Control.rotate_voigt!(nodes,
+                                                                 Data_Manager.get_dof(),
+                                                                 Data_Manager.get_field("Material Gradient"),
+                                                                 Data_Manager.get_field("Angles"),
+                                                                 Data_Manager.get_field("Zero Energy Material Gradient"))
+    return nothing
+end
+
+"The Hooke matrices the zero energy control uses: the rotated copy with material rotation."
+function zero_energy_hooke()
+    Data_Manager.has_key("Zero Energy Material Gradient") ?
+    Data_Manager.get_field("Zero Energy Material Gradient") :
+    Data_Manager.get_field("Material Gradient")
+end
+
 "The `Thermal Expansion` part of the thermal model of `block` (`nothing` if none)."
 function expansion_part(block::Int64)
     thermal = Data_Manager.get_block_models(block).thermal
@@ -198,22 +225,28 @@ function expansion_part(block::Int64)
     return nothing
 end
 
+"Viscosity of `p` (WLF through Tg and the melt point) at the temperature `T`."
+function melt_viscosity(p, T::Float64)
+    C2 = wlf_c2(p.solidification_temperature, p.viscosity_at_solidification, p.wlf_c1,
+                p.melt_temperature, p.melt_viscosity)
+    return wlf_viscosity(T, p.solidification_temperature, p.viscosity_at_solidification,
+                         p.wlf_c1, C2, p.melt_viscosity)
+end
+
 """
     viscous_moduli!(hooke, relax, material, nodes, temperature, p, dt, dof)
 
 Viscous melt (Maxwell, the whole stress relaxes with τ = η/G): Hooke matrices g C of the
 step and the relaxation factors `relax` of `nodes` from the WLF viscosity at the
-`temperature` and the mechanical step `dt`. G is the last (shear) Voigt entry of C.
+`temperature` at the end of the mechanical step `dt` (it converges with the step; a time
+average over the thermal sub-steps is exact for a prescribed strain rate only, not for
+load driven flow such as sag). G is the last (shear) Voigt entry of C.
 """
 function viscous_moduli!(hooke, relax, material, nodes, temperature, p, dt, dof)
     nv = dof == 2 ? 3 : 6
-    C2 = wlf_c2(p.solidification_temperature, p.viscosity_at_solidification, p.wlf_c1,
-                p.melt_temperature, p.melt_viscosity)
     for i in nodes
         C = SMatrix{nv,nv}(hooke_matrix(material, dof, i))
-        eta = wlf_viscosity(temperature[i], p.solidification_temperature,
-                            p.viscosity_at_solidification, p.wlf_c1, C2, p.melt_viscosity)
-        a, g = maxwell_step(eta / C[nv, nv], dt)
+        a, g = maxwell_step(melt_viscosity(p, temperature[i]) / C[nv, nv], dt)
         hooke[i, :, :] = g * C
         relax[i] = a
     end
@@ -246,6 +279,7 @@ function prepare_mechanical_step!(block_nodes::Dict{Int64,Vector{Int64}}, dt::Fl
             if p.melt_viscosity !== nothing
                 viscous_moduli!(hooke, relax, Data_Manager.get_block_models(block).material,
                                 act, T_NP1, p, dt, dof)
+                sync_rotated_hooke!(act)
                 changed = true
             end
             Kinv = Data_Manager.get_field("Inverse Shape Tensor")
@@ -255,11 +289,10 @@ function prepare_mechanical_step!(block_nodes::Dict{Int64,Vector{Int64}}, dt::Fl
                 # Z of the last state is still in the field; Z of the new moduli
                 Z_new = Data_Manager.get_field("Zero Energy Stiffness")
                 Z_old = copy(Z_new)
-                # ponytail: unrotated Hooke matrices (as the matrix rebuild); rotated
-                # materials with moduli tables need the rotated C here
-                Zero_Energy_Control.create_zero_energy_mode_stiffness!(act, dof, hooke,
-                                                                       Kinv,
-                                                                       Z_new)
+                # the Hooke matrices the force evaluation of the control uses
+                Zero_Energy_Control.create_zero_energy_mode_stiffness!(act, dof,
+                                                                       zero_energy_hooke(),
+                                                                       Kinv, Z_new)
                 ref = Data_Manager.get_field(ZERO_ENERGY_REFERENCE)
             end
             update_mechanical_state!(Data_Manager.get_field(STRESS_FREE_STRAIN), ref, act,
@@ -300,8 +333,11 @@ function refresh_moduli!(block_nodes::Dict{Int64,Vector{Int64}})
     for (block, nodes) in pairs(block_nodes)
         material = Data_Manager.get_block_models(block).material
         material === nothing && continue
-        refreshed |= refresh_youngs_modulus!(material, filter(i -> active[i], nodes),
-                                             hooke, dof)
+        act = filter(i -> active[i], nodes)
+        if refresh_youngs_modulus!(material, act, hooke, dof)
+            sync_rotated_hooke!(act)
+            refreshed = true
+        end
     end
     return refreshed
 end
