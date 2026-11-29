@@ -656,9 +656,13 @@ Checks if the sum of an array is finite and has only numbers. If not, an error i
 # Returns
 - `Bool`: `true` if the scalar is finite and has only numbers, `false` otherwise.
 """
+# set when a NaN/Inf check aborts the run (run summary)
+const NAN_DETECTED = Ref(false)
+
 function check_inf_or_nan(array::AbstractArray{T},
                           msg::String) where {T<:Union{Int64,Float64}}
     total = sum(array)
+    isfinite(total) || (NAN_DETECTED[] = true)
     if isnan(total)
         @abort "Field ''$msg'' has NaN elements."
     elseif !isfinite(total)
@@ -678,6 +682,7 @@ Checks if a scalar is finite and a number. If not, an error is raised.
 """
 function check_inf_or_nan(scalar::T,
                           msg::String) where {T<:Union{Int64,Float64}}
+    isfinite(scalar) || (NAN_DETECTED[] = true)
     if isnan(scalar)
         @abort "Scalar Value ''$msg'' is NaN."
     elseif !isfinite(scalar)

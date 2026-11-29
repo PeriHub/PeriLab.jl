@@ -28,7 +28,7 @@ using ..MPI_Communication: send_single_value_from_vector, synch_responder_to_con
                            find_and_set_core_value_max,
                            find_and_set_core_value_avg, gather_values
 
-using ..Helpers: progress_bar
+using ..Helpers: progress_bar, NAN_DETECTED
 using ..Logging_Module: get_log_stream
 using ..InputDeck: solver_steps, BlockParams, PeriLabInput, output_filenames,
                    output_frequencies, fallback_output_frequencies, output_fieldnames,
@@ -46,6 +46,8 @@ export merge_exodus_files
 export show_block_summary
 export show_mpi_summary
 global_values::Vector{Float64} = []
+# largest |value| of every global force output so far (`check_force_jump`)
+force_history = Dict{String,Float64}()
 
 """
     merge_exodus_files(result_files::Vector{Any}, output_dir::String)
@@ -600,6 +602,7 @@ function init_write_results(input::PeriLabInput,
                             path::String,
                             PERILAB_VERSION::String,
                             qa_vector::Vector{String}, reuse::Bool)
+    empty!(force_history)
     filenames = output_filenames(input.sections.outputs, output_dir)
     if length(filenames) == 0
         @warn "No output file or output defined"
@@ -931,6 +934,7 @@ function write_results(result_files::Vector{Dict},
                     result_files[id]["file"] = write_nodal_results_in_exodus(result_files[id]["file"],
                                                                              output_frequency[id]["Step"],
                                                                              nodal_outputs)
+                    check_finite_outputs(nodal_outputs, time)
                 end
 
                 if length(bond_outputs) > 0
@@ -1048,9 +1052,55 @@ function get_global_values(output::Dict)
             global x = global_value
             global_value = eval(Meta.parse(extra_equation))
         end
+        if !all(isfinite, global_value)
+            NAN_DETECTED[] = true
+            @abort "Global output $varname is $global_value at t = $(Data_Manager.get_current_time()) s; the results are invalid (often a time step above the stable one: check Fixed dt and Safety Factor)."
+        end
+        occursin("Force", fieldname) && check_force_jump(varname, global_value)
         append!(global_values, global_value)
     end
     return global_values
+end
+
+"""
+    check_force_jump(varname, value)
+
+Warns once per output if a global force output jumps by more than a factor of 100 above
+the largest value of the earlier outputs, e.g. non-physical spikes before a complete
+failure or an unstable time step.
+"""
+function check_force_jump(varname::String, value)
+    v = maximum(abs, value)
+    previous = get(force_history, varname, 0.0)
+    previous < 0 && return # warned already
+    if previous > 0 && v > 100 * previous
+        @warn "Global output $varname jumped to $v at t = $(Data_Manager.get_current_time()) s, more than 100 times its largest earlier value $previous. Check for non-physical spikes (complete failure, unstable time step, contact)."
+        force_history[varname] = -1.0
+    else
+        force_history[varname] = max(previous, v)
+    end
+end
+
+"""
+    check_finite_outputs(nodal_outputs::Dict, time::Float64)
+
+Aborts if a nodal output has NaN or Inf at an active node (inactive nodes may hold NaN as
+"undefined", e.g. Crystallinity before printing). Covers every field written, in every
+solver.
+"""
+function check_finite_outputs(nodal_outputs::Dict, time::Float64)
+    nnodes = Data_Manager.get_nnodes()
+    active = Data_Manager.has_key("Active") ? Data_Manager.get_field("Active") : nothing
+    for (varname, out) in nodal_outputs
+        field = Data_Manager.get_field(out["fieldname"], out["time"])
+        column = haskey(out, "dof") ? view(field, :, out["dof"]) :
+                 view(field, :, out["i_dof"], out["j_dof"])
+        for i in 1:min(nnodes, length(column))
+            (isnothing(active) || active[i]) && !isfinite(column[i]) || continue
+            NAN_DETECTED[] = true
+            @abort "Output $varname is $(column[i]) at node $(Data_Manager.loc_to_glob(i)) at t = $time s; the results are invalid (often a time step above the stable one: check Fixed dt and Safety Factor)."
+        end
+    end
 end
 
 """

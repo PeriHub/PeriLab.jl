@@ -11,6 +11,7 @@ using TimerOutputs: @timeit
 
 using ...Data_Manager
 using ...Helpers: check_inf_or_nan, find_active_nodes, progress_bar, matrix_style
+using ...PeriLabExceptions: @abort
 using ...ParameterSpec: @params, register_solver
 using ...InputDeck: SolverParams, SolverOptions, start_time, end_time
 using ..Solver_Common: TimeWindow, SolverRun, SolverContext, StepClock, StepFailed,
@@ -79,8 +80,9 @@ function init_solver(options::StaticParams,
     # @info "==== NLsolve Static Solver ===="
     # @info "==============================="
 
-    mechanical = "Material" in models
-    thermal = "Thermal" in models
+    if Data_Manager.get_max_rank() > 1
+        @abort "The Static solver does not run with MPI ($(Data_Manager.get_max_rank()) ranks): NLsolve decides convergence on every rank separately, the ranks get out of step and the run hangs. Run it on one rank, or use Linear Static Matrix Based or Verlet."
+    end
     initial_time = start_time(params, Data_Manager.get_current_time())
     final_time = end_time(params, Data_Manager.get_current_time())
     fixed_dt = options.fixed_dt
@@ -244,8 +246,9 @@ function time_step!(ws::StaticWorkspace, run::SolverRun{StaticParams}, ctx::Solv
     compute_parabolic_problems_after_model_evaluation(active_nodes, run, dt)
     ws.start_u = copy(ws.uNP1)
     if !sol.x_converged && !sol.f_converged
-        return StepFailed("no convergence after $(ws.iterations) iterations")
+        return StepFailed("no convergence after $(ws.iterations) iterations (scaled residual $(@sprintf("%.3e", sol.residual_norm)), Residual tolerance $(ws.ftol))")
     end
+    @info "Static step $(clock.idt): converged after $(sol.iterations) iterations (scaled residual $(@sprintf("%.3e", sol.residual_norm)))"
     active_nodes = find_active_nodes(ws.active_list, active_nodes,
                                      1:Data_Manager.get_nnodes())
     force_densities = Data_Manager.get_field("Force Densities", "NP1")

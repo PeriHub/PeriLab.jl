@@ -188,6 +188,8 @@ function compute_parabolic_problems_after_model_evaluation(active_nodes, run::So
         check_inf_or_nan(flowNP1, "Heat Flow")
         # heat capacity check. if it is zero deltaT = 0
         temperature_increment!(deltaT, flowNP1, density, heat_capacity, active_nodes, dt)
+        # e.g. a zero density or heat capacity
+        check_inf_or_nan(deltaT, "Delta Temperature")
         # if fem_option && time == 0
         #     @warn "Thermal models are not supported for FEM yet."
         # end
@@ -283,7 +285,7 @@ end
 
 The time loop shared by all solvers: steps, damage limit, results, cancel,
 `NP1 → N`, time and logging. A failed step is discarded; the fallback solver,
-if given, recomputes it and runs to the final time, otherwise the run cancels.
+if given, recomputes it and runs to the final time, otherwise the run aborts.
 """
 function time_loop(run::SolverRun, ctx::SolverContext)
     atexit(() -> Data_Manager.set_cancel(true))
@@ -301,11 +303,10 @@ function time_loop(run::SolverRun, ctx::SolverContext)
         result_files, failure = run_steps(run, ctx, result_files, step_time)
         failure === nothing && break
         clock, failed = failure
+        # without a fallback the remaining steps would be missing from the results
+        run.params.fallback === nothing &&
+            @abort "Step $(clock.idt) of the $(solver_name(run)) solver failed at t = $(@sprintf("%.3e", clock.time)) s: $(failed.reason). No Fallback solver is defined, the run is aborted; the results end at the last written step."
         @info "Step $(clock.idt) failed: $(failed.reason)"
-        if run.params.fallback === nothing
-            Data_Manager.set_cancel(true)
-            break
-        end
         @info "Switching to $(solver_name(run.params.fallback.options)) at t = $(@sprintf("%.3e", clock.time)) s"
         Data_Manager.set_current_time(clock.time)
         loads === nothing || (Data_Manager.get_field("External Force Densities") .= loads)

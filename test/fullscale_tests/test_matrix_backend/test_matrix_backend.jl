@@ -38,8 +38,8 @@ cd("fullscale_tests/" * folder_name) do
         run_perilab("newmark_bicgstab", cores, true, folder_name * "_implicit")
     end
     # one iteration does not converge: the first step fails (StepFailed, no fallback), the
-    # run is cancelled before any step is written
-    PeriLab.run("newmark_bicgstab_itmax.yaml"; silent = true)
+    # run aborts before any step is written
+    @test PeriLab.run("newmark_bicgstab_itmax.yaml"; silent = true) == 1
     exo = ExodusDatabase("newmark_bicgstab_itmax.e", "r")
     @test length(read_times(exo)) <= 1
     close(exo)

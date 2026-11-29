@@ -150,15 +150,16 @@ end
     end
 end
 
-@testset "a failed step without fallback is discarded and cancels" begin
+@testset "a failed step without fallback is discarded and aborts" begin
     utl_with_solver() do
         writes = Tuple{Float64,Float64}[]
-        UTL_SM.solver(utl_run(Dict{String,Any}("Fail At" => 3)), utl_ctx(writes))
+        @test_throws PeriLab.PeriLabError UTL_SM.solver(utl_run(Dict{String,Any}("Fail At" =>
+                                                                                     3)),
+                                                        utl_ctx(writes))
         @test length(only(UTLoopSolver.WORKSPACES).clocks) == 3
         @test first.(writes) ≈ [0.0, 0.25]
         @test all(UTL_DM.get_field("Displacements", "NP1") .== 0)
         @test all(UTL_DM.get_field("Displacements", "N") .== 2)
-        @test UTL_DM.get_cancel()
     end
 end
 
@@ -271,15 +272,16 @@ end
     end
 end
 
-@testset "a failing fallback cancels" begin
+@testset "a failing fallback aborts" begin
     utl_with_solver() do
         writes = Tuple{Float64,Float64}[]
-        UTL_SM.solver(utl_run(Dict{String,Any}("Fail At" => 2);
-                              extra = utl_fallback(4; fail_at = 1)),
-                      utl_ctx(writes))
+        @test_throws PeriLab.PeriLabError UTL_SM.solver(utl_run(Dict{String,Any}("Fail At" =>
+                                                                                     2);
+                                                                extra = utl_fallback(4;
+                                                                                     fail_at = 1)),
+                                                        utl_ctx(writes))
         @test length(UTLoopSolver.WORKSPACES) == 2
         @test first.(writes) ≈ [0.0]
-        @test UTL_DM.get_cancel()
     end
 end
 
