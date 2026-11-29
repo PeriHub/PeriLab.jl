@@ -165,6 +165,25 @@ function init_model(nodes::AbstractVector{Int64}, block::Int64)
 end
 
 """
+    critical_time_step(nodes, block)
+
+Smallest stable time step the parts of the block's thermal model report (a module may
+define `critical_time_step(nodes, part, thermal, block)`), `nothing` if none does.
+"""
+function critical_time_step(nodes::AbstractVector{Int64}, block::Int64)
+    thermal = Data_Manager.get_block_models(block).thermal
+    thermal === nothing && return nothing
+    dt = nothing
+    for part in model_parts(thermal.model)
+        mod = model_module(part)
+        isdefined(mod, :critical_time_step) || continue
+        t = Base.@invokelatest mod.critical_time_step(nodes, part, thermal, block)
+        t === nothing || (dt = dt === nothing ? t : min(dt, t))
+    end
+    return dt
+end
+
+"""
     fields_for_local_synchronization(model, block)
 
 Defines all synchronization fields for local synchronization

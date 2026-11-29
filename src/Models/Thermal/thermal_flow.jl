@@ -31,6 +31,12 @@ end
 
 __init__() = register_thermal("Thermal Flow", ThermalFlowParams)
 
+"The correspondence flow needs the shape tensor (enabled automatically, see `Pre_Calculation.check_dependencies`)."
+function required_pre_calculations(p::ThermalFlowParams)
+    p.type == Correspondence ?
+    ["Shape Tensor"] : String[]
+end
+
 """
     init_model(nodes, p, thermal, block)
 
@@ -49,11 +55,31 @@ function init_model(nodes::AbstractVector{Int64}, p::ThermalFlowParams, thermal,
         @abort "Thermal Conductivity not defined."
     end
     p.type == BondBased || return nothing
+    dof = Data_Manager.get_dof()
+    s = mesh_scaling(dof)
+    if any(!=(s[1]), s)
+        @abort "Block $block: Thermal Flow \"Bond based\" does not support an anisotropic Horizon Mesh Scaling ($s): its scalar kernel assumes a spherical neighborhood, the conductivity across the short axis is wrong by orders of magnitude. Use Type: Correspondence with Zero Energy Control: Global."
+    end
     weight = Data_Manager.create_constant_bond_scalar_state("Thermal Bond Weight", Float64)
-    init_bond_weights!(weight, nodes, Data_Manager.get_dof(), Data_Manager.get_nlist(),
+    # an isotropic scaling s shrinks the neighborhood to the physical horizon delta / s
+    init_bond_weights!(weight, nodes, dof, Data_Manager.get_nlist(),
                        first(thermal.base.thermal_conductivity),
                        Data_Manager.get_field("Bond Length"),
-                       Data_Manager.get_field("Horizon"), Data_Manager.get_field("Volume"))
+                       Data_Manager.get_field("Horizon") ./ s[1],
+                       Data_Manager.get_field("Volume"))
+end
+
+"The Horizon Mesh Scaling of the `dof` directions (ones if none is set)."
+function mesh_scaling(dof::Int64)
+    s = Data_Manager.get_horizon_mesh_scaling()
+    return isempty(s) ? ones(dof) : s[1:dof]
+end
+
+"The conductivity `lambda` (scalar or per direction) as a diagonal `dof` x `dof` matrix."
+function conductivity_matrix(lambda, dof::Int64)
+    return SMatrix{dof,dof,Float64}(Diagonal(length(lambda) == 1 ?
+                                             fill(first(lambda), dof) :
+                                             collect(lambda[1:dof])))
 end
 
 """
@@ -115,21 +141,12 @@ function compute_model(nodes::AbstractVector{Int64}, p::ThermalFlowParams, therm
         return
 
     elseif p.type == Correspondence
-        lambda_matrix = @MMatrix zeros(Float64, dof, dof)
         Kinv = Data_Manager.get_field("Inverse Shape Tensor")
-        if length(lambda) == 1
-            for i in 1:dof
-                lambda_matrix[i, i] = lambda
-            end
-        else
-            for i in 1:dof
-                lambda_matrix[i, i] = lambda[i]
-            end
-        end
         @timeit "heat_flow_correspondence" compute_heat_flow_state_correspondence!(nodes,
                                                                                    dof,
                                                                                    nlist,
-                                                                                   lambda_matrix,
+                                                                                   conductivity_matrix(lambda,
+                                                                                                       dof),
                                                                                    rotation_tensor,
                                                                                    bond_damage,
                                                                                    undeformed_bond,
@@ -139,7 +156,8 @@ function compute_model(nodes::AbstractVector{Int64}, p::ThermalFlowParams, therm
                                                                                    heat_flow;
                                                                                    zero_energy = p.zero_energy_control ==
                                                                                                  "Global",
-                                                                                   horizon = Data_Manager.get_field("Horizon"))
+                                                                                   horizon = Data_Manager.get_field("Horizon"),
+                                                                                   scaling = SVector{dof}(mesh_scaling(dof)))
     end
 end
 
@@ -150,7 +168,7 @@ is a prototype with some errors
 function compute_heat_flow_state_correspondence!(nodes::AbstractVector{Int64},
                                                  dof::Int64,
                                                  nlist::BondScalarState{Int64},
-                                                 lambda::Union{Matrix{Float64},MMatrix},
+                                                 lambda::AbstractMatrix{Float64},
                                                  rotation_tensor::Union{Nothing,
                                                                         Array{Float64,3}},
                                                  bond_damage::BondScalarState{Float64},
@@ -161,7 +179,8 @@ function compute_heat_flow_state_correspondence!(nodes::AbstractVector{Int64},
                                                  volume::NodeScalarField{Float64},
                                                  heat_flow::NodeScalarField{Float64};
                                                  zero_energy::Bool = false,
-                                                 horizon = nothing) where {D}
+                                                 horizon = nothing,
+                                                 scaling = ones(SVector{D,Float64})) where {D}
     conductivity = SMatrix{D,D,Float64,D * D}(lambda)
     @inbounds for iID in nodes
         neighbors = nlist[iID]
@@ -181,12 +200,7 @@ function compute_heat_flow_state_correspondence!(nodes::AbstractVector{Int64},
         q = Λ * nablaT
         # zero energy control (thermal analogue of Z = C : K⁻¹ of correspondence
         # materials): z (T_j - T_i - ∇T_i·ξ) per bond, zero for linear temperature fields
-        # capped at the value of a full spherical neighborhood: near-singular shape tensors
-        # (thin parts, freshly printed nodes) would make it arbitrarily stiff and break the
-        # bond-based critical time step
-        z = zero_energy ?
-            min(sum(Λ .* K), tr(Λ) * full_inverse_shape_tensor(horizon[iID], Val(D))) :
-            0.0
+        z = zero_energy ? zero_energy_stiffness(Λ, K, horizon[iID], scaling) : 0.0
         for jID in eachindex(neighbors)
             neighborID = neighbors[jID]
             stab = z *
@@ -200,9 +214,80 @@ function compute_heat_flow_state_correspondence!(nodes::AbstractVector{Int64},
     end
 end
 
-# K⁻¹ = k I of a full spherical (circular) neighborhood, K = ∫ ξ⊗ξ dV
-full_inverse_shape_tensor(δ, ::Val{3}) = 15 / (4 * pi * δ^5)
-full_inverse_shape_tensor(δ, ::Val{2}) = 4 / (pi * δ^4)
+"""
+    zero_energy_stiffness(Λ, K, δ, scaling)
+
+`z = Λ : K⁻¹` of the thermal zero energy control, capped at the value of the full
+neighborhood: near-singular shape tensors (thin parts, freshly printed nodes) would make
+it arbitrarily stiff and break the critical time step.
+"""
+function zero_energy_stiffness(Λ, K, δ, scaling)
+    return min(sum(Λ .* K), sum(Λ .* full_inverse_shape_tensor(δ, scaling)))
+end
+
+"""
+    full_inverse_shape_tensor(δ, s)
+
+K⁻¹ of a full neighborhood, K = ∫ ξ⊗ξ dV. With the Horizon Mesh Scaling `s` it is the
+ellipsoid (ellipse) of semi-axes δ / s_i: K⁻¹ = k(δ) ∏s diag(s²), with k(δ) = 15 / (4π δ⁵)
+of the sphere (4 / (π δ⁴) of the circle).
+"""
+function full_inverse_shape_tensor(δ, s::SVector{D,Float64}) where {D}
+    k = D == 3 ? 15 / (4 * pi * δ^5) : 4 / (pi * δ^4)
+    return SMatrix{D,D,Float64}(Diagonal(k * prod(s) .* s .^ 2))
+end
+
+"""
+    critical_time_step(nodes, p, thermal, block)
+
+Stable time step of the explicit correspondence heat flow, a Gershgorin-type bound per node:
+`dt < 2 ρ c_v / (2 g² + 2 z Σ_j V_j)` with `g = Σ_j V_j |K⁻¹ ξ_j|_Λ` and the zero energy
+stiffness `z`; it uses the scaled neighborhood and the actual shape tensors. `nothing` for
+the bond-based flow (estimated by `Model_Factory.compute_thermodynamic_critical_time_step`).
+"""
+function critical_time_step(nodes::AbstractVector{Int64}, p::ThermalFlowParams, thermal,
+                            block::Int64)
+    p.type == Correspondence || return nothing
+    dof = Data_Manager.get_dof()
+    rotation_tensor = Data_Manager.get_element_rotation() ?
+                      Data_Manager.get_field("Rotation Tensor") : nothing
+    return correspondence_time_step(nodes, Data_Manager.get_nlist(),
+                                    conductivity_matrix(thermal.base.thermal_conductivity,
+                                                        dof), rotation_tensor,
+                                    Data_Manager.get_bond_damage("NP1"),
+                                    Data_Manager.get_field("Bond Geometry"),
+                                    Data_Manager.get_field("Inverse Shape Tensor"),
+                                    Data_Manager.get_field("Volume"),
+                                    Data_Manager.get_field("Density"),
+                                    Data_Manager.get_field("Specific Heat Capacity"),
+                                    p.zero_energy_control == "Global",
+                                    Data_Manager.get_field("Horizon"),
+                                    SVector{dof}(mesh_scaling(dof)))
+end
+
+function correspondence_time_step(nodes, nlist, conductivity::SMatrix{D,D,Float64},
+                                  rotation_tensor, bond_damage,
+                                  undeformed_bond::BondVectorState{Float64,D}, Kinv,
+                                  volume, density, heat_capacity, zero_energy::Bool,
+                                  horizon, scaling) where {D}
+    dt = Inf
+    for iID in nodes
+        K = node_tensor(Kinv, iID, Val(D))
+        Λ = rotated_conductivity(conductivity, rotation_tensor, iID)
+        g = 0.0
+        vsum = 0.0
+        for (jID, neighborID) in enumerate(nlist[iID])
+            w = bond_damage[iID][jID] * volume[neighborID]
+            v = K * undeformed_bond[iID][jID]
+            g += w * sqrt(max(dot(v, Λ * v), 0.0))
+            vsum += w
+        end
+        z = zero_energy ? zero_energy_stiffness(Λ, K, horizon[iID], scaling) : 0.0
+        bound = 2 * g^2 + 2 * z * vsum
+        bound > 0 && (dt = min(dt, 2 * density[iID] * heat_capacity[iID] / bound))
+    end
+    return dt
+end
 
 # the conductivity in the global frame: R Λ Rᵀ (as rotate_second_order_tensor2x2/3x3)
 rotated_conductivity(conductivity, ::Nothing, iID::Int64) = conductivity

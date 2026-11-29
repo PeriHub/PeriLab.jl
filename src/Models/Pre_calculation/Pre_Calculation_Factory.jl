@@ -126,33 +126,64 @@ function fields_for_local_synchronization(model, block)
 end
 
 """
-    check_dependencies(block_ids)
+    required_pre_calculations(block_models, models)
 
-Adds the pre-calculations the block's material needs, and the ones the active
-pre-calculations depend on, and stores the block's list in run order.
+Pre-calculations the models of a block need in a solver step with the model categories
+`models`: Shape Tensor and Deformation Gradient (or Bond Associated Correspondence) of a
+correspondence material, and what the parts of the thermal model declare with a
+`required_pre_calculations(part)` method in their module (e.g. Shape Tensor of the
+correspondence Thermal Flow).
+"""
+function required_pre_calculations(block_models, models)
+    names = Set{String}()
+    material = block_models.material
+    if material !== nothing && material.correspondence
+        union!(names,
+               material.base.bond_associated ? ["Bond Associated Correspondence"] :
+               ["Shape Tensor", "Deformation Gradient"])
+    end
+    thermal = block_models.thermal
+    if "Thermal" in models && thermal isa WithBase
+        for part in model_parts(thermal.model)
+            mod = model_module(part)
+            isdefined(mod, :required_pre_calculations) &&
+                union!(names, Base.@invokelatest mod.required_pre_calculations(part))
+        end
+    end
+    return names
+end
+
+"`true` if a block of `block_ids` needs a pre-calculation in a step with the categories `models`."
+function needs_pre_calculation(block_ids, models)
+    return any(b -> !isempty(required_pre_calculations(Data_Manager.get_block_models(b),
+                                                       models)), block_ids)
+end
+
+"""
+    check_dependencies(block_ids, models)
+
+Adds the pre-calculations the block's models need (see `required_pre_calculations`), the
+Deformed Bond Geometry of every material, and the ones the active pre-calculations
+depend on, and stores the block's list in run order.
 
 # Arguments
 - `block_ids`: IDs of the blocks.
+- `models`: Model categories of the solver step.
 """
-function check_dependencies(block_ids)
+function check_dependencies(block_ids, models = String[])
     for block_id in block_ids
-        models = Data_Manager.get_block_models(block_id)
-        material = models.material
-        material === nothing && continue
-        names = Set{String}(models.pre_calculation)
-        push!(names, "Deformed Bond Geometry")
-        if material.correspondence
-            if material.base.bond_associated
-                push!(names, "Bond Associated Correspondence")
-            else
-                push!(names, "Shape Tensor", "Deformation Gradient")
-            end
-        end
+        block_models = Data_Manager.get_block_models(block_id)
+        required = required_pre_calculations(block_models, models)
+        material = block_models.material
+        material === nothing && isempty(required) && continue
+        names = union(Set{String}(block_models.pre_calculation), required)
+        material === nothing || push!(names, "Deformed Bond Geometry")
         "Deformation Gradient" in names && push!(names, "Shape Tensor")
         Data_Manager.set_block_models(block_id,
-                                      BlockModels(models.material, models.damage,
-                                                  models.thermal, models.additive,
-                                                  models.degradation,
+                                      BlockModels(material, block_models.damage,
+                                                  block_models.thermal,
+                                                  block_models.additive,
+                                                  block_models.degradation,
                                                   order_pre_calculations(collect(names))))
     end
 end

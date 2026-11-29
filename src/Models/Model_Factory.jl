@@ -91,9 +91,16 @@ function init_models(input::PeriLabInput,
                      all_models::Vector{String},
                      calculation::CalculationOptions,
                      synchronise_field)
+    block_ids = last.(deck_blocks(input))
+    if !("Pre_Calculation" in models) &&
+       Pre_Calculation.needs_pre_calculation(block_ids, models)
+        @warn "Pre Calculation Models is false in this solver step, but the models of the blocks need pre-calculations (e.g. the Shape Tensor of correspondence models), which would be missing or outdated. Pre-calculations are switched on."
+        push!(models, "Pre_Calculation")
+        "Pre_Calculation" in all_models || push!(all_models, "Pre_Calculation")
+    end
     if "Pre_Calculation" in models
         @info "Check pre calculation models are initialized for material models"
-        Pre_Calculation.check_dependencies(last.(deck_blocks(input)))
+        Pre_Calculation.check_dependencies(block_ids, models)
         for material in values(input.materials)
             material.base.accuracy_order === nothing ||
                 Data_Manager.set_accuracy_order(material.base.accuracy_order)
@@ -704,7 +711,8 @@ end
 Critical time step of the explicit bond-based heat conduction [OterkusS2014](@cite):
 `dt < rho c_v / (kappa sum_j V_j / |xi_ij|)` with the micro-conductivity
 `kappa = lambda 6 / (pi delta^(dof+1))` of the thermal flow model (see
-`Thermal_Flow.init_bond_weights!`). The largest eigenvalue of `lambda` is used for
+`Thermal_Flow.init_bond_weights!`), with the physical horizon `delta / s` of a Horizon
+Mesh Scaling `s`. The largest eigenvalue of `lambda` is used for
 anisotropic conductivities.
 
 # Arguments
@@ -726,9 +734,12 @@ function compute_thermodynamic_critical_time_step(nodes::AbstractVector{Int64},
     dof = Data_Manager.get_dof()
     lambda = matrix_style(lambda)
     eigLam = maximum(eigvals(lambda))
+    # the scaled neighborhood: physical horizon delta / s (the shortest axis, conservative)
+    scaling = Data_Manager.get_horizon_mesh_scaling()
+    s = isempty(scaling) ? 1.0 : maximum(scaling[1:dof])
 
     for iID in nodes
-        kappa = eigLam * 6.0 / (pi * horizon[iID]^(dof + 1))
+        kappa = eigLam * 6.0 / (pi * (horizon[iID] / s)^(dof + 1))
         denominator = get_cs_denominator(volume[nlist[iID]], undeformed_bond_length[iID])
         t = density[iID] * Cv[iID] / (kappa * denominator)
         critical_time_step = test_timestep(t, critical_time_step)
@@ -857,8 +868,12 @@ function compute_crititical_time_step(block_nodes::Dict{Int64,Vector{Int64}},
                     return critical_time_step
                 end
             else
-                t = compute_thermodynamic_critical_time_step(block_nodes[iblock],
-                                                             lambda)
+                # a model with its own estimate (e.g. correspondence Thermal Flow) can only
+                # lower the bond-based one (e.g. additive: no active node at the start)
+                t = compute_thermodynamic_critical_time_step(block_nodes[iblock], lambda)
+                t = min(t,
+                        something(Thermal.critical_time_step(block_nodes[iblock], iblock),
+                                  t))
                 critical_time_step = test_timestep(t, critical_time_step)
             end
         end
