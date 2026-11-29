@@ -367,6 +367,7 @@ mutable struct BlockMaterial{B,M,E}
     tables::Vector{Table1D}   # dependent tables of base and model, re-bound every step
     extras::Dict{String,Any}  # values of indexed keys, e.g. Property_1
     correspondence::Bool      # the model parts are correspondence models
+    table_keys::Vector{Tuple{String,Table1D}} # parameters given as tables (output fields)
 end
 
 """
@@ -618,7 +619,7 @@ function block_material(wb::WithBase, dof::Int64)
                                 vcat(dependent_tables(wb.base),
                                      dependent_tables(wb.model))),
                          wb.extras,
-                         correspondence)
+                         correspondence, table_parameters(wb))
 end
 
 "A model struct defined in the Correspondence module (a correspondence formulation)."
@@ -712,12 +713,11 @@ function init_model(nodes::AbstractVector{Int64}, block::Int64)
     end
 
     bind_material!(material)
-    if material.base.youngs_modulus isa Table1D
-        # output of the per node Young's modulus of a table
-        E = Data_Manager.create_constant_node_scalar_field("Young's Modulus", Float64)
-        E[nodes] .= material.moduli.youngs_modulus[nodes]
-    end
+    write_table_output_fields!(nodes, material)
     init_contact_stiffness(nodes, material)
+    if !material.correspondence && material.base.zero_energy_control !== nothing
+        @warn "Block $block: Zero Energy Control is applied only by correspondence materials and is ignored for this material."
+    end
     if !material.correspondence && any(!=(1.0), Data_Manager.get_horizon_mesh_scaling())
         @warn "Block $block: Horizon Mesh Scaling gives an elliptic neighborhood, but non-correspondence materials are calibrated for a spherical one. The material becomes anisotropic (stiffer along the long axis, much softer across it). Use a correspondence material with Zero Energy Control."
     end
@@ -727,6 +727,55 @@ function init_model(nodes::AbstractVector{Int64}, block::Int64)
 
     for part in model_parts(material.model)
         model_module(part).init_model(nodes, part, material, block)
+    end
+end
+
+"""
+    table_parameters(wb)
+
+`(key, table)` of every material parameter of `wb` (base and model parts) given as a
+table over a node field, e.g. `("Young's Modulus", table over Crystallinity)`.
+"""
+function table_parameters(wb)
+    return Tuple{String,Table1D}[(fs.alias, getfield(part, fs.name))
+                                 for x in (wb.base, wb.model)
+                                 for part in model_parts(x) if part !== nothing
+                                 for fs in parameter_spec(typeof(part))
+                                 if getfield(part, fs.name) isa Table1D]
+end
+
+"""
+    init_table_output_fields(materials)
+
+Creates an output field (named by the key) for every material parameter given as a table,
+at the first solver step, also for materials used only in later steps: the output files
+are set up with the fields that exist then.
+"""
+function init_table_output_fields(materials)
+    for wb in values(materials), (key, _) in table_parameters(wb)
+        Data_Manager.create_constant_node_scalar_field(key, Float64)
+    end
+end
+
+"""
+    write_table_output_fields!(nodes, material)
+
+Writes the per-node values of the block's table parameters to their output fields; the
+Young's modulus as evaluated for the solver step (`elastic_moduli`), the others at the
+current field values. The tables must be bound (`bind_material!`).
+"""
+function write_table_output_fields!(nodes::AbstractVector{Int64}, material::BlockMaterial)
+    for (key, table) in material.table_keys
+        Data_Manager.has_key(key) ||
+            Data_Manager.create_constant_node_scalar_field(key, Float64)
+        out = Data_Manager.get_field(key)
+        if table === material.base.youngs_modulus
+            out[nodes] .= material.moduli.youngs_modulus[nodes]
+        else
+            for iID in nodes
+                out[iID] = value(table, iID)
+            end
+        end
     end
 end
 
@@ -796,6 +845,8 @@ function compute_model(nodes::AbstractVector{Int64},
                        block::Int64,
                        time::Float64,
                        dt::Float64)
+    isempty(material.table_keys) ||
+        write_table_output_fields!(nodes, bind_material!(material))
     @timeit_debug "all" begin
         if material.correspondence
             @timeit_debug "corresponcence" begin

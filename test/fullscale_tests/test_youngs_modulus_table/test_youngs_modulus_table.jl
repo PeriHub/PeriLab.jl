@@ -63,6 +63,28 @@ cd("fullscale_tests/" * folder_name) do
         @test all(E_step ≈ expected for E_step in E_field)
     end
 
+    # the output field exists although the material starts only in step 2 (the output
+    # files are set up in step 1)
+    @testset "material only from step 2" begin
+        write_mesh(_ -> 0.18, _ -> 1)
+        deck = read("box_two_steps.yaml", String)
+        deck = replace(deck,
+                       "      Number of Steps: 1\n      Material Models: true\n      Linear Static Matrix Based:\n    Step 2:" => "      Number of Steps: 1\n      Material Models: false\n      Thermal Models: true\n      Verlet:\n        Fixed dt: 0.5\n    Step 2:";
+                       count = 1)
+        deck = replace(deck,
+                       "      Material Model: PEEK\n" => "      Material Model: PEEK\n      Thermal Model: TF\n      Specific Heat Capacity: 1.0\n")
+        deck = replace(deck,
+                       "  Models:\n" => "  Models:\n    Thermal Models:\n      TF:\n        Thermal Model: Thermal Flow\n        Thermal Conductivity: 1.0e-6\n")
+        write("box_material_later.yaml", deck)
+        @test PeriLab.run("box_material_later.yaml"; silent = true) == 0
+        exo = ExodusDatabase("box.e", "r")
+        E_last = read_values(exo, NodalVariable, read_number_of_time_steps(exo), 1,
+                             "Young's Modulus")
+        close(exo)
+        @test E_last ≈ fill(E(0.18), length(x))
+        rm.(["box_material_later.yaml", "box.e"])
+    end
+
     # a Forces boundary condition is a load, not a load increment per time step
     @testset "Forces BC is not accumulated, $solver" for solver in ("Linear Static Matrix Based",
                                                          "Newmark")

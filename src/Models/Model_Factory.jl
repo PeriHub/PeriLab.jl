@@ -120,6 +120,8 @@ function init_models(input::PeriLabInput,
     end
 
     if Data_Manager.get_step() <= 1
+        # also for materials that start in a later step (outputs are set up now)
+        Material.init_table_output_fields(input.materials)
         for (active_model_name,
             active_model) in pairs(Data_Manager.get_active_models(true))
             @debug "Init $active_model_name fields"
