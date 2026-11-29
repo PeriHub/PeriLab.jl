@@ -9,9 +9,10 @@
     node_set::String = req("Node Set")
     "Number or expression in t (time), st (time within the solver step) and x, y, z (coordinates), e.g. \"10*t\""
     value::Union{Float64,String} = req("Value"; evaluated = true)
-    "Initial: set once at the start; Dirichlet: set in every step; Neumann: added to the field in every step. Dirichlet if not given"
+    "Initial: set once at the start; Dirichlet: set in every step; Neumann: added to the field in every step; Elastic: a spring of the Displacements Coordinate to the fixed ground, Value = stiffness per contact area (e.g. N/mm³; Linear Static Matrix Based). Dirichlet if not given"
     type::Union{Nothing,String} = opt("Type"; default = nothing,
-                                      allowed = ["Initial", "Dirichlet", "Neumann"])
+                                      allowed = ["Initial", "Dirichlet", "Neumann",
+                                          "Elastic"])
     "Component of a vector field the condition acts on: x, y or z"
     coordinate::Union{Nothing,String} = opt("Coordinate"; default = nothing)
     "Solver steps of a Multistep Solver the condition is active in: one id or a comma-separated list; all steps if not given"
@@ -35,11 +36,12 @@ const _NEAREST_POINT_DATA = Dict("Compute Class" => ["Nearest_Point_Data"])
     "Reduction over the nodes; without it a node set exports every node separately"
     calculation_type::Union{Nothing,String} = opt("Calculation Type"; default = nothing,
                                                   allowed = ["Sum", "Maximum", "Minimum",
-                                                  "Average"])
+                                                      "Average"])
     "Block name"
     block::Union{Nothing,String} = opt("Block"; default = nothing, when = _BLOCK_DATA)
     "Node set name"
-    node_set::Union{Nothing,String} = opt("Node Set"; default = nothing, when = _NODE_SET_DATA)
+    node_set::Union{Nothing,String} = opt("Node Set"; default = nothing,
+                                          when = _NODE_SET_DATA)
     "x coordinate of the point"
     x::Union{Nothing,Float64} = opt("X"; default = nothing, when = _NEAREST_POINT_DATA)
     "y coordinate of the point"
@@ -74,6 +76,16 @@ function check!(bc::BoundaryConditionParams, path::String, ctx::ParseContext)
        any(part -> tryparse(Int64, strip(part)) === nothing, split(bc.step_id, ","))
         add_error!(ctx, join_path(path, "Step ID"),
                    "expected an integer or a comma-separated list of integers, got \"$(bc.step_id)\"")
+    end
+    if bc.type == "Elastic"
+        bc.variable == "Displacements" ||
+            add_error!(ctx, join_path(path, "Variable"),
+                       "Type Elastic is a spring on Displacements")
+        bc.coordinate === nothing &&
+            add_error!(ctx, path, "Type Elastic needs a Coordinate")
+        (bc.value isa Float64 && bc.value >= 0) ||
+            add_error!(ctx, join_path(path, "Value"),
+                       "Type Elastic: Value is the stiffness per contact area, a number ≥ 0")
     end
     return nothing
 end

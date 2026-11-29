@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Boundary condition `Type: Elastic`: a spring of a displacement component to the fixed ground on a node set, `Value` = stiffness per contact area (e.g. an elastic bed connection of a print); output `Elastic Support Traction` (k u, positive when pulled away); `Linear Static Matrix Based`
 - Residual stresses and sag of additive prints with `Linear Static Matrix Based` (examples `examples/additive_thermomechanics`): `Solidification Temperature` (Tg) in `Thermal Expansion` carries the stress of every node over the steps (σ_{n+1} = σ_n + C (Δε − Δε_th), per-node `Stress-Free Strain`; the zero energy control force carries its state the same way); freshly printed nodes start stress-free in the shape they are printed into. With `Melt Viscosity`, `Melt Temperature` and `Viscosity at Solidification` the material above Tg is a viscous melt: Maxwell relaxation of the stress with the WLF viscosity through Tg and the melt point (`WLF C1`), integrated exactly per step; without it a node is reset only when it melts again
 - `Linear Static Matrix Based`: Young's modulus tables (e.g. over `Temperature`) are re-evaluated every step and the stiffness matrix follows
 - `Thermal Substeps` in `Linear Static Matrix Based`: explicit thermal (and additive activation) steps of dt / n per static solve

@@ -128,6 +128,11 @@ function init(input::PeriLabInput, step_id::Int64)
 
     @timeit "init_BCs" bcs=init_BCs(input.sections.boundary_conditions)
     @info "Init " * solver_name(solver_params)
+    # only the linear static matrix solver puts the springs into its matrix; the other
+    # solvers would silently ignore them
+    any(bc -> bc.type == "Elastic", values(bcs)) &&
+        solver_name(solver_params) != "Linear Static Matrix Based" &&
+        @abort "Elastic boundary conditions are supported by the Linear Static Matrix Based solver only."
     if !Data_Manager.has_key("Active")
         active = Data_Manager.create_constant_node_scalar_field("Active", Bool;
                                                                 default_value = true)

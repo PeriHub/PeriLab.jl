@@ -14,6 +14,7 @@ using ...Helpers: check_inf_or_nan, find_active_nodes, matrix_style,
                   create_permutation
 # using ...MPI_Communication: barrier
 using ..Boundary_Conditions: apply_bc_dirichlet, apply_bc_neumann, find_bc_free_dof,
+                             DOF_MAPPING,
                              BoundaryCondition
 using ...ParameterSpec: @params, register_solver, ParseContext, add_error!, join_path
 import ...ParameterSpec: check!
@@ -120,6 +121,13 @@ function init_solver(options::LinearStaticMatrixParams,
     find_bc_free_dof(bcs)
     delta_u = Data_Manager.create_constant_node_vector_field("Delta Displacements", Float64,
                                                              Data_Manager.get_dof())
+    if any(bc -> bc.type == "Elastic", values(bcs))
+        options.matrix_backend == "SparseArrays" ||
+            @abort "Elastic boundary conditions need Matrix Backend: SparseArrays."
+        # traction of the springs on the part per contact area: k u (positive: pulled away)
+        Data_Manager.create_constant_node_vector_field("Elastic Support Traction", Float64,
+                                                       Data_Manager.get_dof())
+    end
     initial_time = start_time(params, Data_Manager.get_current_time())
     final_time = end_time(params, Data_Manager.get_current_time())
 
@@ -211,6 +219,61 @@ mutable struct LinearStaticWorkspace
     displacement_solver_cache::DisplacementSolverCache
     all_nodes_active::Bool
     non_BCs_global::Vector{Int64}
+    "springs of the Elastic boundary conditions: stiffness per contact area (node x dof)"
+    support::Matrix{Float64}
+    "their stiffness per volume on the dof diagonal (empty without springs)"
+    springs::Vector{Float64}
+end
+
+"""
+    elastic_supports(bcs, nnodes, dof) -> Matrix
+
+Stiffness per contact area of the `Elastic` boundary conditions (springs of the
+displacement to the fixed ground) per node and direction, zero elsewhere.
+"""
+function elastic_supports(bcs, nnodes::Int64, dof::Int64)
+    k = zeros(nnodes, dof)
+    for bc in values(bcs)
+        bc.type == "Elastic" || continue
+        d = DOF_MAPPING[bc.coordinate]
+        for i in bc.node_set
+            i <= nnodes && (k[i, d] += bc.value)
+        end
+    end
+    return k
+end
+
+"""
+    support_diagonal(k, nnodes, dof) -> Vector
+
+Spring stiffness per volume of the supports on the dof diagonal (block style index
+(d - 1) nnodes + node): k A/V with the contact area per volume A/V = 1 / extent of the node
+in that direction (`Extent`, else V^(1/dof)).
+"""
+function support_diagonal(k::Matrix{Float64}, nnodes::Int64, dof::Int64)
+    any(!iszero, k) || return Float64[]
+    volume = Data_Manager.get_field("Volume")
+    extent = Data_Manager.has_key("Extent") ? Data_Manager.get_field("Extent") : nothing
+    diag = zeros(nnodes * dof)
+    for d in 1:dof, i in 1:nnodes
+        iszero(k[i, d]) && continue
+        # ponytail: Extent is in the node frame; for rotated nodes with unequal extents the
+        # component of the global direction would be the exact contact length
+        h = extent === nothing ? volume[i]^(1 / dof) : extent[i, d]
+        diag[(d - 1) * nnodes + i] = k[i, d] / h
+    end
+    return diag
+end
+
+"""
+    slice_matrix(K, nnodes, dof, springs = Float64[])
+
+The stiffness matrix of the `nnodes` local nodes: K plus the springs of elastic supports
+on the diagonal.
+"""
+function slice_matrix(K, nnodes::Int64, dof::Int64, springs::Vector{Float64} = Float64[])
+    isempty(springs) && return K
+    return K + spdiagm(springs)
 end
 
 """
@@ -250,6 +313,7 @@ function prepare_solver(run::SolverRun{LinearStaticMatrixParams}, ctx::SolverCon
     active_list = Data_Manager.get_field("Active")
     active_nodes = find_active_nodes(active_list, active_nodes, nodes)
     @info "Static time increment: $(run.time.dt)"
+    support = elastic_supports(ctx.bcs, nnodes, dof)
     return LinearStaticWorkspace(Data_Manager.get_field("Volume"),
                                  Data_Manager.get_field("Coordinates"),
                                  material ? Data_Manager.get_field("External Forces") :
@@ -264,7 +328,8 @@ function prepare_solver(run::SolverRun{LinearStaticMatrixParams}, ctx::SolverCon
                                  Data_Manager.get_stiffness_matrix(),
                                  DisplacementSolverCache(nnodes * dof),
                                  length(active_nodes) == nnodes,
-                                 convert(Vector{Int64}, Data_Manager.get_bc_free_dof()))
+                                 convert(Vector{Int64}, Data_Manager.get_bc_free_dof()),
+                                 support, support_diagonal(support, nnodes, dof))
 end
 
 """
@@ -415,7 +480,8 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
                 end
 
                 # Extract submatrix for active DOFs
-                K_active = K[active_dofs_global, active_dofs_global]
+                K_active = slice_matrix(K, nnodes, dof, ws.springs)[active_dofs_global,
+                                                                    active_dofs_global]
 
                 # Solve system using same structure as reference
                 # but with mapping for active nodes
@@ -462,7 +528,7 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
         all_dofs = collect(1:(nnodes * dof))
 
         @timeit "compute_displacements (all active)" begin
-            @views compute_displacements!(-K,
+            @views compute_displacements!(-slice_matrix(K, nnodes, dof, ws.springs),
                                           all_dofs,
                                           non_BCs_global,
                                           uNP1,
@@ -477,6 +543,10 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
                 end
             end
         end
+    end
+    if !isempty(ws.springs)
+        traction = Data_Manager.get_field("Elastic Support Traction")
+        @views traction[1:nnodes, :] .= ws.support .* uNP1[1:nnodes, :]
     end
     deformed_coor = Data_Manager.get_field("Deformed Coordinates", "NP1")
     @. deformed_coor = coor + uNP1
