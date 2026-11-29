@@ -8,7 +8,7 @@ using StaticArrays
 using TimerOutputs: @timeit
 using .....Data_Manager
 using .....PeriLabExceptions: @abort
-using .....Helpers: node_tensor, MINBATCH
+using .....Helpers: node_tensor, MINBATCH, SHAPE_TENSOR_RTOL
 using Polyester: @batch
 export compute_model
 export init_model
@@ -151,6 +151,7 @@ function compute_model(nodes::AbstractVector{Int64}, p::ThermalFlowParams, therm
                                                                                    bond_damage,
                                                                                    undeformed_bond,
                                                                                    Kinv,
+                                                                                   Data_Manager.get_field("Shape Tensor"),
                                                                                    temperature,
                                                                                    volume,
                                                                                    heat_flow;
@@ -175,6 +176,7 @@ function compute_heat_flow_state_correspondence!(nodes::AbstractVector{Int64},
                                                  undeformed_bond::BondVectorState{Float64,
                                                                                   D},
                                                  Kinv::Array{Float64,3},
+                                                 shape_tensor::Array{Float64,3},
                                                  temperature::NodeScalarField{Float64},
                                                  volume::NodeScalarField{Float64},
                                                  heat_flow::NodeScalarField{Float64};
@@ -194,7 +196,7 @@ function compute_heat_flow_state_correspondence!(nodes::AbstractVector{Int64},
                          damage[jID]
             H += temp_state * bonds[jID]
         end
-        K = node_tensor(Kinv, iID, Val(D))
+        K = gradient_operator(Kinv, shape_tensor, iID, Val(D))
         nablaT = K * H
         Λ = rotated_conductivity(conductivity, rotation_tensor, iID)
         q = Λ * nablaT
@@ -212,6 +214,22 @@ function compute_heat_flow_state_correspondence!(nodes::AbstractVector{Int64},
             heat_flow[neighborID] += flow * volume[iID]
         end
     end
+end
+
+"""
+    gradient_operator(Kinv, shape_tensor, iID, Val(D))
+
+K⁻¹ of node `iID`, or the pseudo-inverse K⁺ where K⁻¹ is zero although bonds are intact:
+the intact bonds of a flat neighbourhood (a single printed layer) or a line span only a
+plane or a direction, and K⁺ gives the temperature gradient within it. Unlike the
+correspondence forces (see `Helpers.invert`) the heat flow stays stable with it.
+"""
+function gradient_operator(Kinv, shape_tensor, iID::Int64, ::Val{D}) where {D}
+    Ki = node_tensor(Kinv, iID, Val(D))
+    iszero(Ki) || return Ki
+    K = node_tensor(shape_tensor, iID, Val(D))
+    iszero(K) && return Ki
+    return pinv(K; rtol = SHAPE_TENSOR_RTOL)
 end
 
 """
@@ -242,7 +260,9 @@ end
 
 Stable time step of the explicit correspondence heat flow, a Gershgorin-type bound per node:
 `dt < 2 ρ c_v / (2 g² + 2 z Σ_j V_j)` with `g = Σ_j V_j |K⁻¹ ξ_j|_Λ` and the zero energy
-stiffness `z`; it uses the scaled neighborhood and the actual shape tensors. `nothing` for
+stiffness `z`; it uses the scaled neighborhood and the actual shape tensors (K⁺ of flat
+neighbourhoods, see `gradient_operator`). A node without intact bonds (e.g. not printed yet
+at the start of a print) is estimated with its full neighbourhood. `nothing` for
 the bond-based flow (estimated by `Model_Factory.compute_thermodynamic_critical_time_step`).
 """
 function critical_time_step(nodes::AbstractVector{Int64}, p::ThermalFlowParams, thermal,
@@ -257,6 +277,7 @@ function critical_time_step(nodes::AbstractVector{Int64}, p::ThermalFlowParams, 
                                     Data_Manager.get_bond_damage("NP1"),
                                     Data_Manager.get_field("Bond Geometry"),
                                     Data_Manager.get_field("Inverse Shape Tensor"),
+                                    Data_Manager.get_field("Shape Tensor"),
                                     Data_Manager.get_field("Volume"),
                                     Data_Manager.get_field("Density"),
                                     Data_Manager.get_field("Specific Heat Capacity"),
@@ -268,16 +289,20 @@ end
 function correspondence_time_step(nodes, nlist, conductivity::SMatrix{D,D,Float64},
                                   rotation_tensor, bond_damage,
                                   undeformed_bond::BondVectorState{Float64,D}, Kinv,
-                                  volume, density, heat_capacity, zero_energy::Bool,
+                                  shape_tensor, volume, density, heat_capacity,
+                                  zero_energy::Bool,
                                   horizon, scaling) where {D}
     dt = Inf
     for iID in nodes
-        K = node_tensor(Kinv, iID, Val(D))
+        K = gradient_operator(Kinv, shape_tensor, iID, Val(D))
+        # no intact bonds: the full neighbourhood it gets once printed
+        full = iszero(K)
+        full && (K = full_inverse_shape_tensor(horizon[iID], scaling))
         Λ = rotated_conductivity(conductivity, rotation_tensor, iID)
         g = 0.0
         vsum = 0.0
         for (jID, neighborID) in enumerate(nlist[iID])
-            w = bond_damage[iID][jID] * volume[neighborID]
+            w = (full ? 1.0 : bond_damage[iID][jID]) * volume[neighborID]
             v = K * undeformed_bond[iID][jID]
             g += w * sqrt(max(dot(v, Λ * v), 0.0))
             vsum += w

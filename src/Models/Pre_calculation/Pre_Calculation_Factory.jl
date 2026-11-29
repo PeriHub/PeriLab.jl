@@ -159,11 +159,15 @@ function needs_pre_calculation(block_ids, models)
                                                        models)), block_ids)
 end
 
+"Pre-calculations of the deformed configuration; they need a material in the step."
+const DEFORMATION_PRE_CALCULATIONS = ("Deformed Bond Geometry", "Deformation Gradient")
+
 """
     check_dependencies(block_ids, models)
 
 Adds the pre-calculations the block's models need (see `required_pre_calculations`), the
-Deformed Bond Geometry of every material, and the ones the active pre-calculations
+Deformed Bond Geometry of every material, drops the deformation ones in steps without a
+material, adds the ones the active pre-calculations
 depend on, and stores the block's list in run order.
 
 # Arguments
@@ -175,10 +179,14 @@ function check_dependencies(block_ids, models = String[])
         block_models = Data_Manager.get_block_models(block_id)
         required = required_pre_calculations(block_models, models)
         material = block_models.material
-        material === nothing && isempty(required) && continue
         names = union(Set{String}(block_models.pre_calculation), required)
-        material === nothing || !("Material" in models) ||
+        if material === nothing || !("Material" in models)
+            # no deformation without a material (deformed coordinates stay 0), even when
+            # the deck switches these on globally
+            setdiff!(names, DEFORMATION_PRE_CALCULATIONS)
+        else
             push!(names, "Deformed Bond Geometry")
+        end
         "Deformation Gradient" in names && push!(names, "Shape Tensor")
         Data_Manager.set_block_models(block_id,
                                       BlockModels(material, block_models.damage,

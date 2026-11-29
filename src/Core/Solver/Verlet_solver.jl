@@ -110,7 +110,7 @@ function init_solver(options::VerletParams,
         print_table(data)
     end
     if fixed_dt > min_dt
-        @warn "Fixed time increment is larger than minimal time increment. This could lead to instability."
+        @warn "Fixed time increment $fixed_dt s is larger than the estimated stable time increment $min_dt s. This could lead to instability."
     end
     return TimeWindow(initial_time, final_time, dt, nsteps), nothing
 end

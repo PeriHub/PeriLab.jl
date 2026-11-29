@@ -67,3 +67,17 @@ end
     @test heat_flow[2] ≈ -100 * kernel * (1 * (1 - 2) + 3 * (4 - 2))
     @test heat_flow[3] == 0
 end
+
+@testset "ut_gradient_operator" begin
+    TF = PeriLab.Solver_Manager.Model_Factory.Thermal.Thermal_Flow
+    # flat neighbourhood (single printed layer): K⁻¹ = 0, K⁺ gives the in-plane gradient
+    Kinv = zeros(2, 3, 3)
+    K = zeros(2, 3, 3)
+    K[1, 1, 1] = 2.0
+    K[1, 2, 2] = 4.0
+    G = TF.gradient_operator(Kinv, K, 1, Val(3))
+    @test G ≈ [0.5 0 0; 0 0.25 0; 0 0 0]
+    @test iszero(TF.gradient_operator(Kinv, K, 2, Val(3)))   # no intact bonds
+    Kinv[1, :, :] .= [1.0 0 0; 0 1 0; 0 0 1]
+    @test TF.gradient_operator(Kinv, K, 1, Val(3)) == [1.0 0 0; 0 1 0; 0 0 1]
+end

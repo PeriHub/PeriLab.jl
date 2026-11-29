@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# A block (6 x 6 x 6 nodes, spacing 1) under its weight on an elastic bed (springs per
+# contact area on the bottom row): the bed carries the weight, mean settlement = ρ g H / k.
+# BED is replaced by the test (Elastic springs or a clamped bottom row).
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: block_6.txt
+    Node Sets:
+      all: All
+      bed: "z < 1.0"
+  Models:
+    Material Models:
+      Mat:
+        Material Model: Correspondence Elastic
+        Symmetry: isotropic
+        Young's Modulus: 1.0e4
+        Poisson's Ratio: 0.3
+        Linear Strain: true
+        Zero Energy Control: Global
+  Blocks:
+    block:
+      Block ID: 1
+      Material Model: Mat
+      Density: 1.0
+      Horizon: 2.01
+  Boundary Conditions:
+    gravity:
+      Variable: Force Densities
+      Node Set: all
+      Coordinate: z
+      Type: Dirichlet
+      Value: -1.0
+  Outputs:
+    out:
+      Output Filename: bed_elastic
+      Output File Type: Exodus
+      Number of Output Steps: 1
+      Output Variables:
+        Displacements: true
+  Solver:
+    Material Models: true
+    Initial Time: 0.0
+    Final Time: 1.0
+    Number of Steps: 1
+    Linear Static Matrix Based:
+      Matrix Update: false

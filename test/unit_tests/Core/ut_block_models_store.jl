@@ -34,9 +34,21 @@ end
                                           PeriLab.Data_Manager.BlockModels(material = m,
                                                                            thermal = th,
                                                                            pre_calculation = ["Shape Tensor"]))
-    PeriLab.Solver_Manager.Model_Factory.Pre_Calculation.check_dependencies([1])
+    PeriLab.Solver_Manager.Model_Factory.Pre_Calculation.check_dependencies([1],
+                                                                            ["Material"])
     b = PeriLab.Data_Manager.get_block_models(1)
     @test b.pre_calculation ==
           ["Deformed Bond Geometry", "Shape Tensor", "Deformation Gradient"]
     @test b.material === m && b.thermal === th             # other parts kept
+    # a step without material drops the deformation pre-calculations a deck switches on
+    PeriLab.Data_Manager.set_block_models(1,
+                                          PeriLab.Data_Manager.BlockModels(thermal = th,
+                                                                           pre_calculation = [
+                                                                               "Deformed Bond Geometry",
+                                                                               "Deformation Gradient",
+                                                                               "Shape Tensor"
+                                                                           ]))
+    PeriLab.Solver_Manager.Model_Factory.Pre_Calculation.check_dependencies([1],
+                                                                            ["Thermal"])
+    @test PeriLab.Data_Manager.get_block_models(1).pre_calculation == ["Shape Tensor"]
 end
