@@ -468,7 +468,7 @@ function assemble_stiffness_with_zero_energy(K::SparseMatrixCSC{Float64,Int64},
                     base = ω_ij * ω_ik * V_k * dot_k
                     f_fwd = kID == jID ? ω_ij * V_j * (1.0 - ω_ij * V_j * dot_k) :
                             -base * V_j
-                    f_bwd = kID == jID ? -ω_ij * V_i * (1.0 - ω_ij * V_i * dot_k) :
+                    f_bwd = kID == jID ? -ω_ij * V_i * (1.0 - ω_ij * V_j * dot_k) :
                             base * V_i
 
                     for o in 1:dof

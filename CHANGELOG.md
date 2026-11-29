@@ -92,6 +92,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Stiffness matrix of correspondence materials with zero energy control (`Linear Static Matrix Based`, matrix solvers): the diagonal zero energy term of the neighbour row used the volume of the node instead of the neighbour's; with non-uniform node volumes (e.g. half volumes at the edges, polar meshes) the matrix was not the derivative of the forces and static solutions were wrong (free thermal expansion gave stresses)
 - `Linear Static Matrix Based` with thermal expansion: the stress after the solve now includes the thermal strain (it was the stress of the total strain, e.g. E α ΔT/(1 − ν) in a freely cooled part), and both evaluations of a step use the total stress σ = C ε instead of the incremental update, which mixed two strain definitions
 - `Linear Static Matrix Based` with all nodes active: a stiffness matrix updated during the run (`Matrix Update: true`, moduli over the temperature) was not used, the solver kept the cached factorization of the first matrix
 - Correspondence with `Linear Strain: true`: bond forces use P = σ (geometrically linear, consistent with the linear stiffness matrix) instead of F σ; an eigenstrain load (thermal strain) was too large by the factor 1 + ε
