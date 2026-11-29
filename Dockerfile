@@ -67,6 +67,12 @@ COPY app /app/api
 # for persistence across container restarts.
 RUN mkdir -p /app/simulations
 ENV PERILAB_BIN="/app/PeriLab/bin/PeriLab"
+# commit of the build (no .git in the image), reported by `PeriLab --version`, the log
+# summary and /health: docker build --build-arg PERILAB_COMMIT=$(git rev-parse --short=9 HEAD)$(git diff --quiet || echo -dirty) .
+ARG PERILAB_COMMIT=unknown
+ENV PERILAB_COMMIT=${PERILAB_COMMIT}
+# MPI ranks share /dev/shm; Docker's 64 MB default makes parallel MPI jobs die with SIGBUS.
+# Run with e.g. `docker run --shm-size=8g ...` (docker-compose: shm_size: 8gb).
 ENV PERILAB_JOBS_DIR="/app/simulations"
 ENV MAX_CONCURRENT_JOBS="10"
 

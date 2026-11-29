@@ -87,6 +87,24 @@ class Job:
             pass  # best-effort persistence only
 
 
+def parse_summary(log_path: Optional[Path]) -> Optional[dict]:
+    """The ``[Summary] key=value ...`` lines PeriLab writes at the end of its log, as a dict
+    (``None`` while the run has not finished)."""
+    if log_path is None:
+        return None
+    summary = {}
+    try:
+        lines = log_path.read_text(errors="replace").splitlines()[-20:]
+    except OSError:
+        return None
+    for line in lines:
+        if not line.startswith("[Summary] "):
+            continue
+        for m in re.finditer(r'(\w+)=("[^"]*"|\S*)', line[len("[Summary] "):]):
+            summary[m.group(1)] = m.group(2).strip('"')
+    return summary or None
+
+
 def _safe_relative_path(name: str) -> Path:
     """Sanitize an uploaded filename: strip leading slashes and reject '..'."""
     p = Path(name.replace("\\", "/"))
@@ -210,7 +228,8 @@ class JobManager:
 
     @staticmethod
     def log_path(job: Job) -> Optional[Path]:
-        """PeriLab's own log: <input_stem>_<timestamp>.log in the job dir.
+        """PeriLab's own log: <input_stem>_<timestamp>.log in the job dir, or in
+        the output folder below it when the job was started with ``-o``.
 
         e.g. running ``impact_glass.yaml`` yields
         ``<job_dir>/impact_glass_<timestamp>.log``. Returns ``None`` if
@@ -222,8 +241,9 @@ class JobManager:
         if not main_rel:
             return None
         stem = Path(main_rel).stem
-        matches = sorted(job.dir.glob(f"{stem}_*.log"))
-        return matches[-1] if matches else None
+        matches = list(job.dir.rglob(f"{stem}_*.log"))
+        # the newest by the timestamp in the name
+        return max(matches, key=lambda p: p.name) if matches else None
 
     def _run(self, job: Job) -> None:
         with self._sem:

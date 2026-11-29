@@ -14,6 +14,12 @@ with:
     GET  /jobs/{id}/files            (list results)
     GET  /jobs/{id}/files/{path}     (download a result file)
     GET  /schema                   (JSON Schema of the input deck)
+    POST /validate                 (dry run: validate a deck without running it)
+
+Shared memory: MPI ranks on one host communicate through /dev/shm. Docker's default of
+64 MB is exhausted by a few parallel 16-rank jobs (the ranks die with SIGBUS), so start the
+container with e.g. ``docker run --shm-size=8g ...`` (docker-compose: ``shm_size: 8gb``).
+/health reports the size.
 """
 
 from __future__ import annotations
@@ -23,6 +29,8 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
+import uuid
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
@@ -30,7 +38,7 @@ from typing import List, Optional
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 
-from .jobs import Job, JobManager, JobStatus
+from .jobs import Job, JobManager, JobStatus, _safe_relative_path, parse_summary
 
 # --------------------------------------------------------------------------- #
 # Configuration (override via environment variables / docker-compose)
@@ -94,18 +102,61 @@ def _resolve_within_job(job: Job, rel_path: str) -> Path:
 # --------------------------------------------------------------------------- #
 # Health
 # --------------------------------------------------------------------------- #
+@lru_cache(maxsize=1)
+def _version_info() -> dict:
+    """``PeriLab --version``: version, commit and licensed modules (fixed per container)."""
+    out = subprocess.run(
+        [PERILAB_BIN, "--version"], capture_output=True, text=True, check=True, timeout=600
+    ).stdout.strip().splitlines()[-1]
+    info = {"version": out.split()[1] if len(out.split()) > 1 else None}
+    for item in out.split()[2:]:
+        key, _, value = item.partition("=")
+        info[key] = value
+    return info
+
+
+def _shm() -> dict:
+    """Size of /dev/shm, which limits the MPI ranks that can run at the same time."""
+    try:
+        st = os.statvfs("/dev/shm")
+        return {"shm_bytes": st.f_blocks * st.f_frsize, "shm_free_bytes": st.f_bavail * st.f_frsize}
+    except OSError:
+        return {"shm_bytes": None, "shm_free_bytes": None}
+
+
 @app.get("/health", operation_id="health")
 def health():
-    """Report service health and the configured PeriLab runtime."""
+    """Report service health, the PeriLab commit and the shared memory for MPI."""
     binary_found = Path(PERILAB_BIN).exists()
+    try:
+        version = _version_info() if binary_found else {}
+    except (OSError, subprocess.SubprocessError):
+        version = {}
+    shm = _shm()
+    # Docker's default 64 MB /dev/shm is too small for parallel MPI jobs (SIGBUS)
+    shm_ok = shm["shm_bytes"] is not None and shm["shm_bytes"] >= 1 << 30
     return {
-        "status": "ok" if binary_found else "degraded",
+        "status": "ok" if binary_found and shm_ok else "degraded",
         "perilab_binary": PERILAB_BIN,
         "binary_found": binary_found,
+        "perilab_version": version.get("version"),
+        "perilab_commit": version.get("commit"),
+        "licensed_modules": [m for m in version.get("licensed_modules", "").split(",") if m],
         "max_concurrent_jobs": MAX_CONCURRENT_JOBS,
         "mpi_launcher": MPI_LAUNCHER,
+        "max_ranks_per_job": os.cpu_count(),
+        **shm,
+        "shm_ok": shm_ok,
         "active_jobs": sum(1 for j in manager.jobs.values() if j.status == JobStatus.RUNNING),
+        "active_ranks": sum(_num_procs(j) for j in manager.jobs.values()
+                            if j.status == JobStatus.RUNNING),
     }
+
+
+def _num_procs(job: Job) -> int:
+    """MPI ranks of a job: [launcher, "-n", N, ...] or 1."""
+    cmd = job.command
+    return int(cmd[2]) if len(cmd) > 2 and cmd[1] == "-n" else 1
 
 
 @app.get("/version", operation_id="version")
@@ -189,8 +240,65 @@ def list_jobs(user_id: Optional[str] = None):
 
 @app.get("/jobs/{job_id}", operation_id="get_job")
 def get_job(job_id: str):
-    """Return a single job by id, or 404 if it does not exist."""
-    return _get_or_404(job_id).to_dict()
+    """Return a single job by id (with PeriLab's run summary once it finished), or 404."""
+    job = _get_or_404(job_id)
+    d = job.to_dict()
+    if job.status not in (JobStatus.QUEUED, JobStatus.RUNNING):
+        d["summary"] = parse_summary(manager.log_path(job))
+    return d
+
+
+# --------------------------------------------------------------------------- #
+# Validation
+# --------------------------------------------------------------------------- #
+@app.post("/validate", operation_id="validate", summary="Validate a deck (dry run)")
+async def validate(
+    input_file: UploadFile = File(..., description="Main YAML input deck for PeriLab"),
+    extra_files: List[UploadFile] = File(
+        default=[], description="Any mesh / auxiliary files referenced by the YAML deck"
+    ),
+    timeout: int = Form(default=600, description="Seconds before the dry run is stopped"),
+):
+    """Runs ``PeriLab --dry_run`` on the deck (strict validation, model initialization and a
+    few steps, runtime and file size estimate) in a scratch folder and returns whether it
+    passed, the errors and the run summary. Nothing is kept."""
+    if not input_file.filename:
+        raise HTTPException(status_code=400, detail="input_file must have a filename")
+    work = Path(tempfile.mkdtemp(prefix="validate_", dir=JOBS_DIR))
+    try:
+        try:
+            for f in [input_file, *extra_files]:
+                if f.filename:
+                    dest = work / _safe_relative_path(f.filename)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(await f.read())
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        deck = _safe_relative_path(input_file.filename)
+        try:
+            result = await asyncio.to_thread(
+                subprocess.run, [PERILAB_BIN, str(deck), "--dry_run", "-s"],
+                cwd=work, capture_output=True, text=True, timeout=timeout)
+            exit_code = result.returncode
+        except subprocess.TimeoutExpired:
+            exit_code = None
+        logs = sorted(work.rglob(f"{deck.stem}_*.log"), key=lambda p: p.name)
+        log = logs[-1].read_text(errors="replace") if logs else ""
+        errors = [line[len("[Error] "):] for line in log.splitlines() if line.startswith("[Error] ")]
+        estimates = [line[len("[Info] "):] for line in log.splitlines()
+                     if line.startswith("[Info] Estimated")]
+        return {
+            "valid": exit_code == 0,
+            "exit_code": exit_code,
+            "timed_out": exit_code is None,
+            "errors": errors,
+            "warnings": [line[len("[Warn] "):] for line in log.splitlines()
+                         if line.startswith("[Warn] ")],
+            "estimates": estimates,
+            "summary": parse_summary(logs[-1]) if logs else None,
+        }
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 @app.post("/jobs/{job_id}/cancel", operation_id="cancel_job")
