@@ -137,7 +137,7 @@ correspondence Thermal Flow).
 function required_pre_calculations(block_models, models)
     names = Set{String}()
     material = block_models.material
-    if material !== nothing && material.correspondence
+    if "Material" in models && material !== nothing && material.correspondence
         union!(names,
                material.base.bond_associated ? ["Bond Associated Correspondence"] :
                ["Shape Tensor", "Deformation Gradient"])
@@ -177,7 +177,8 @@ function check_dependencies(block_ids, models = String[])
         material = block_models.material
         material === nothing && isempty(required) && continue
         names = union(Set{String}(block_models.pre_calculation), required)
-        material === nothing || push!(names, "Deformed Bond Geometry")
+        material === nothing || !("Material" in models) ||
+            push!(names, "Deformed Bond Geometry")
         "Deformation Gradient" in names && push!(names, "Shape Tensor")
         Data_Manager.set_block_models(block_id,
                                       BlockModels(material, block_models.damage,
