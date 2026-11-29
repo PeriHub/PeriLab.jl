@@ -162,3 +162,28 @@ end
     @test any(e -> e.severity == :warning &&
                    e.path == "Models.\"Pre Calculation Globals\"", ctx.errors)
 end
+
+@testset "rotational symmetry input" begin
+    function rs_deck(rs)
+        d = ut_category_deck(Dict())
+        d["Discretization"]["Rotational Symmetry"] = rs
+        return d
+    end
+    input, ctx = CMID.read_input(rs_deck(Dict("Axis" => "z", "Axis Origin X" => 1.0,
+                                              "Sector Angle" => 2pi / 2750)))
+    @test isempty(ctx.errors)
+    rs = input.sections.discretization.rotational_symmetry
+    @test rs.axis == "z"
+    @test rs.axis_origin_x == 1.0 && rs.axis_origin_y == 0.0
+    @test rs.sector_angle ≈ 2pi / 2750
+    @test CMID.read_input(ut_category_deck(Dict()))[1].sections.discretization.rotational_symmetry ===
+          nothing
+    path = "Discretization.\"Rotational Symmetry\""
+    _, ctx = CMID.read_input(rs_deck(Dict("Axis" => "z", "Sector Angle" => 0.1)))
+    @test ut_category_messages(ctx)["$path.\"Sector Angle\""] ==
+          "2π / Sector Angle must be an integer (a full ring of slices)"
+    _, ctx = CMID.read_input(rs_deck(Dict("Axis" => "w", "Sector Angle" => 2pi / 100)))
+    @test haskey(ut_category_messages(ctx), "$path.Axis")
+    _, ctx = CMID.read_input(rs_deck(Dict("Axis" => "z", "Sector Angle" => -1.0)))
+    @test haskey(ut_category_messages(ctx), "$path.\"Sector Angle\"")
+end

@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Free thermal expansion of a ring heated by 100: u = α ΔT (x, y, z - 0.55) exactly. The
+# bottom layer is held at these values (it removes the rigid body motions without
+# restraining the expansion). One slice with Rotational Symmetry.
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: MESH
+    Node Sets:
+      all: All
+      bottom: "z < 1.0"
+    # ROTATIONAL
+  Models:
+    Material Models:
+      Mat:
+        Material Model: Correspondence Elastic
+        Symmetry: isotropic
+        Young's Modulus: 1000.0
+        Poisson's Ratio: 0.3
+        Linear Strain: true
+        Zero Energy Control: Global
+    Thermal Models:
+      Exp:
+        Thermal Model: Thermal Expansion
+        Thermal Expansion Coefficient: 1.0e-4
+        Reference Temperature: 20.0
+  Blocks:
+    ring:
+      Block ID: 1
+      Material Model: Mat
+      Thermal Model: Exp
+      Density: 1.0
+      Specific Heat Capacity: 1.0
+      Horizon: 2.01
+  Boundary Conditions:
+    T:
+      Variable: Temperature
+      Node Set: all
+      Type: Dirichlet
+      Value: 120.0
+    fix_x:
+      Variable: Displacements
+      Node Set: bottom
+      Coordinate: x
+      Type: Dirichlet
+      Value: "1.0e-2 .* x"
+    fix_y:
+      Variable: Displacements
+      Node Set: bottom
+      Coordinate: y
+      Type: Dirichlet
+      Value: "1.0e-2 .* y"
+    fix_z:
+      Variable: Displacements
+      Node Set: bottom
+      Coordinate: z
+      Type: Dirichlet
+      Value: 0.0
+  Outputs:
+    out:
+      Output Filename: NAME
+      Output File Type: Exodus
+      Number of Output Steps: 1
+      Output Variables:
+        Displacements: true
+        Cauchy Stress: true
+  Solver:
+    Material Models: true
+    Thermal Models: true
+    Initial Time: 0.0
+    Final Time: 1.0
+    Number of Steps: 1
+    Linear Static Matrix Based:
+      Matrix Update: false

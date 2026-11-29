@@ -119,6 +119,28 @@ const _RECTANGLE = Dict("Type" => ["Rectangular_Plane"])
     contact_stiffness_factor::Float64 = opt("Contact Stiffness Factor"; default = 1.0)
 end
 
+@params "The mesh is one slice of a rotationally symmetric part; PeriLab adds rotated images of the slice as neighbours (ghost nodes), so the slice behaves like the whole part (3D, serial, no damage, contact or FEM)" struct RotationalSymmetryParams
+    "Axis of the rotation"
+    axis::String = req("Axis"; allowed = ["x", "y", "z"])
+    "x coordinate of a point on the axis"
+    axis_origin_x::Float64 = opt("Axis Origin X"; default = 0.0, quantity = :length)
+    "y coordinate of a point on the axis"
+    axis_origin_y::Float64 = opt("Axis Origin Y"; default = 0.0, quantity = :length)
+    "z coordinate of a point on the axis"
+    axis_origin_z::Float64 = opt("Axis Origin Z"; default = 0.0, quantity = :length)
+    "Angle of the slice in rad (nodes between 0 and this angle about the axis); 2π / Sector Angle must be an integer"
+    sector_angle::Float64 = req("Sector Angle"; min = 0)
+end
+
+function check!(p::RotationalSymmetryParams, path::String, ctx::ParseContext)
+    p.sector_angle > 0 || return nothing
+    n = 2pi / p.sector_angle
+    abs(n - round(n)) <= 1e-6 * n ||
+        add_error!(ctx, join_path(path, "Sector Angle"),
+                   "2π / Sector Angle must be an integer (a full ring of slices)")
+    return nothing
+end
+
 # the mesh importers (`mesh_import_name()` of the modules in IO/Mesh_Import); an unknown
 # type is reported when the mesh is read
 const _MESH_TYPES = ["Text File", "Exodus", "Abaqus", "Gmsh", "Gcode", "Kuka"]
@@ -161,6 +183,9 @@ const _MESH_TYPES = ["Text File", "Exodus", "Abaqus", "Gmsh", "Gcode", "Kuka"]
     "Scales the z coordinates in the neighbor search, so the horizon in z is Horizon / factor (elliptic neighborhood). Only correspondence materials stay isotropic with it"
     horizon_mesh_scaling_z::Union{Nothing,Float64} = opt("Horizon Mesh Scaling Z";
                                                          default = nothing)
+    rotational_symmetry::Union{Nothing,
+                               RotationalSymmetryParams} = opt("Rotational Symmetry";
+                                                               default = nothing)
     "How nodes are split across MPI ranks: \"Coordinate based\" (default, compact parts by recursive coordinate bisection), \"Neighbor based\" and \"Node based\" (in node number order), or any other value for an even split by node number"
     distribution_type::Union{Nothing,String} = opt("Distribution Type"; default = nothing)
 end

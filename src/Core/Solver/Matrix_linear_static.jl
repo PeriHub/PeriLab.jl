@@ -65,6 +65,7 @@ using ..Matrix_Adapter: MatrixSystem, init_matrix_system, apply_stiffness!,
                         check_implicit_backend!
 using ..Model_Factory.Pre_Calculation.Bond_Deformation
 using ..Static_Thermomechanics: prepare_mechanical_step!, refresh_moduli!
+using ...IO.Rotational_Symmetry: fold_matrix
 
 export init_solver
 import ..Solver_Common: prepare_solver, time_step!
@@ -268,10 +269,16 @@ end
 """
     slice_matrix(K, nnodes, dof, springs = Float64[])
 
-The stiffness matrix of the `nnodes` local nodes: K plus the springs of elastic supports
-on the diagonal.
+The stiffness matrix of the `nnodes` local nodes: with rotational symmetry K (assembled
+over slice + ghost nodes) folded onto the slice dofs, otherwise K itself; plus the springs
+of elastic supports on the diagonal.
 """
 function slice_matrix(K, nnodes::Int64, dof::Int64, springs::Vector{Float64} = Float64[])
+    if Data_Manager.has_rotational_symmetry()
+        map = Data_Manager.rotational_ghosts()
+        # ponytail: folded in every step (small slices); cache it with K if it ever matters
+        K = fold_matrix(K, nnodes, map.partner, map.k, map.R, dof)
+    end
     isempty(springs) && return K
     return K + spdiagm(springs)
 end
@@ -528,12 +535,13 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
         all_dofs = collect(1:(nnodes * dof))
 
         @timeit "compute_displacements (all active)" begin
+            # rotational symmetry: the folded matrix of the slice and its rows
             @views compute_displacements!(-slice_matrix(K, nnodes, dof, ws.springs),
                                           all_dofs,
                                           non_BCs_global,
-                                          uNP1,
-                                          force_densities_NP1,
-                                          external_force_densities,
+                                          uNP1[1:nnodes, :],
+                                          force_densities_NP1[1:nnodes, :],
+                                          external_force_densities[1:nnodes, :],
                                           displacement_solver_cache)
 
             # Update forces for all nodes

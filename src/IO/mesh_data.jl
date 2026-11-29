@@ -12,6 +12,8 @@ import Gmsh: gmsh
 using ..Data_Manager
 include("bond_filter.jl")
 import .Bond_Filter: apply_bond_filters
+using .Rotational_Symmetry: add_rotational_ghosts, rotational_distribution, rotation_matrix,
+                            axis_origin
 # include("volume.jl")
 # include("gcode.jl")
 using ..Helpers: fastdot, get_nearest_neighbors, find_inverse_bond_id
@@ -745,6 +747,20 @@ function load_and_evaluate_mesh(input::PeriLabInput,
     end
     check_for_duplicate_in_dataframe(mesh)
     check_types_in_dataframe(mesh)
+    # rotational symmetry: the node sets above hold slice nodes only; the ghosts follow them
+    rs = discretization.rotational_symmetry
+    nslice = size(mesh, 1)
+    if rs !== nothing
+        check_rotational_symmetry(input, mesh, ranksize)
+        horizon = maximum(block.horizon for block in values(input.sections.blocks))
+        mesh, partner, k = add_rotational_ghosts(mesh, rs, horizon)
+        Data_Manager.set_rotational_ghosts(partner, k,
+                                           Dict(kk => rotation_matrix(rs.axis,
+                                                                kk * rs.sector_angle)
+                                                for kk in unique(k)),
+                                           axis_origin(rs))
+        @info "Rotational symmetry: $nslice slice nodes, $(length(partner)) ghost nodes"
+    end
 
     external_topology = nothing
     topology_file = external_topology_file(discretization, path)
@@ -781,6 +797,9 @@ function load_and_evaluate_mesh(input::PeriLabInput,
                                                                   "Coordinate based");
                                                         weights = weights)
 
+    if rs !== nothing
+        distribution, ptc, ntype = rotational_distribution(nslice, size(mesh, 1) - nslice)
+    end
     el_distribution = nothing
     if input.sections.fem !== nothing && !isnothing(external_topology)
         @debug "Start element distribution"
@@ -800,6 +819,17 @@ function load_and_evaluate_mesh(input::PeriLabInput,
            nsets,
            topology,
            el_distribution
+end
+
+"Aborts for what rotational symmetry does not support: MPI, 2D, FEM, contact, damage."
+function check_rotational_symmetry(input::PeriLabInput, mesh::DataFrame, ranksize::Int64)
+    ranksize == 1 ||
+        @abort "Rotational Symmetry runs on one MPI rank only (the slice is small)."
+    "z" in names(mesh) || @abort "Rotational Symmetry needs a 3D mesh."
+    input.sections.fem === nothing || @abort "Rotational Symmetry does not support FEM."
+    input.contact === nothing || @abort "Rotational Symmetry does not support contact."
+    isempty(input.damages) || @abort "Rotational Symmetry does not support damage models."
+    return nothing
 end
 
 function create_consistent_neighborhoodlist(external_topology::DataFrame,

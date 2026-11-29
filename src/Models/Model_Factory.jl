@@ -13,6 +13,7 @@ using ...Helpers:
                   compute_label, each_call
 using ...InputDeck: PeriLabInput, ContactInput, CalculationOptions, block_by_id
 using ...ParameterSpec: model_parts
+using ...IO.Rotational_Symmetry: synch! as rotational_synch!
 include("./Pre_calculation/Pre_Calculation_Factory.jl")
 include("./Surface_correction/Surface_correction.jl")
 include("./Contact/Contact_Factory.jl")
@@ -381,6 +382,8 @@ function compute_models(plan::Tuple,
                         synchronise_field::Function)
     fem_option = Data_Manager.fem_active()::Bool
     active_list = Data_Manager.get_field("Active")::Vector{Bool}
+    # rotational symmetry: the ghosts get their partner's neighbour fields
+    rotational_synch!(:upload)
     # unused without FEM
     fe_nodes = fem_option ? Data_Manager.get_field("FE Nodes")::Vector{Bool} : active_list
 
@@ -440,6 +443,8 @@ function compute_models(plan::Tuple,
         @timeit "coupling" FEM.Coupling.compute_coupling(Data_Manager.get_fem_params())
     end
     check_contact(Data_Manager.get_contact_properties(), time, dt)
+    # rotational symmetry: what the models wrote to the ghosts belongs to their partners
+    rotational_synch!(:download)
     #=
     Used for shape tensor or other fixed calculations, to avoid an update if its not needed.
     The damage update is done in the second loop.
@@ -469,6 +474,7 @@ function compute_stiff_matrix_compatible_models(block_nodes::Dict{Int64,Vector{I
                                                 synchronise_field;
                                                 phase::Symbol = :all)
     active_list = Data_Manager.get_field("Active")::Vector{Bool}
+    rotational_synch!(:upload)
     update_list = Data_Manager.get_field("Update")::Vector{Bool}
     for (block, nodes) in pairs(block_nodes)
         update_list[nodes] .= false
@@ -526,6 +532,7 @@ function compute_stiff_matrix_compatible_models(block_nodes::Dict{Int64,Vector{I
                                          1:Data_Manager.get_nnodes())
         @timeit "distribute_force_densities" Material.distribute_force_densities(active_nodes)
     end
+    rotational_synch!(:download)
 end
 
 """
@@ -550,6 +557,8 @@ function compute_matrix_based_bond_forces(block_nodes::Dict{Int64,Vector{Int64}}
                                           time::Float64,
                                           dt::Float64)
     active_list = Data_Manager.get_field("Active")::Vector{Bool}
+    # rotational symmetry: the solved displacements of the ghosts
+    rotational_synch!(:upload)
 
     # deformation
     for (block, nodes) in pairs(block_nodes)

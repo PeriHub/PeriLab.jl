@@ -143,6 +143,9 @@ MPI.Init()
             @testset "ut_exodus_mesh" begin
                 include("unit_tests/IO/ut_exodus_mesh.jl")
             end
+            @testset "ut_rotational_symmetry" begin
+                include("unit_tests/IO/ut_rotational_symmetry.jl")
+            end
         end
         @testset "MPI" begin
             @testset "ut_MPI" begin
@@ -265,6 +268,7 @@ MPI.Init()
         @testset "test_linear_static_matrix_based" begin
             include("fullscale_tests/test_linear_static_matrix_based_solver/test_linear_static_matrix_based_solver.jl")
             include("fullscale_tests/test_additive_static_tm/test_additive_static_tm.jl")
+            include("fullscale_tests/test_rotational_symmetry/test_rotational_symmetry.jl")
         end
         @testset "test_Newmark" begin
             include("fullscale_tests/test_Newmark/test_Newmark.jl")

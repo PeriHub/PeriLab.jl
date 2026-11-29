@@ -15,6 +15,7 @@ using ..PeriLabExceptions: @abort
 
 include("read_inputdeck.jl")
 include("node_sets.jl")
+include("rotational_symmetry.jl")
 include("mesh_data.jl")
 include("exodus_export.jl")
 include("csv_export.jl")

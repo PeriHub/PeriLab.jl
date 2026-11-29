@@ -142,6 +142,7 @@ function initialize_data()
     data["nnodes"] = 0
     data["num_controller"] = 0
     data["num_responder"] = 0
+    data["rotational_ghosts"] = nothing
     data["num_elements"] = 0
     data["nnsets"] = 0
     data["dof"] = 0
@@ -975,6 +976,25 @@ function set_num_responder(n::Int64)
     data["num_responder"] = n
     set_nnodes()
 end
+
+"""
+    set_rotational_ghosts(partner, k, R, origin)
+
+Rotational symmetry: the ghost nodes (local ids after the slice nodes, in order) are the
+images R[k] (x - origin) + origin of their slice node `partner`.
+"""
+function set_rotational_ghosts(partner::Vector{Int64}, k::Vector{Int64},
+                               R::Dict{Int64,SMatrix{3,3,Float64,9}},
+                               origin::SVector{3,Float64})
+    data["rotational_ghosts"] = (; partner, k, R, origin)
+    return nothing
+end
+
+"The ghost map of a rotational symmetry (`partner`, `k`, `R`, `origin`), or `nothing`."
+rotational_ghosts() = data["rotational_ghosts"]
+
+"True if the model is a slice with rotational symmetry (rotated ghost nodes)."
+has_rotational_symmetry() = data["rotational_ghosts"] !== nothing
 
 """
 	set_overlap_map(topo)
