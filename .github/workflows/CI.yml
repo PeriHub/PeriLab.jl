@@ -36,8 +36,8 @@ jobs:
       # Without setting this, a failing test cancels all others
       fail-fast: false
       matrix:
-        # We test quite a lot of versions because we do some OS and version specific things unfortunately
-        julia-version: ["1.12"]
+        # 1.12: the minimum in Project.toml; 1.13: the current release used for development
+        julia-version: ["1.12", "1.13"]
         os: [ubuntu-latest]
 
     steps:
@@ -65,8 +65,10 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Process Coverage
+        if: matrix.julia-version == '1.12' # one coverage report is enough
         uses: julia-actions/julia-processcoverage@v1
       - name: Upload Coverage
+        if: matrix.julia-version == '1.12' # one coverage report is enough
         uses: codecov/codecov-action@v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
