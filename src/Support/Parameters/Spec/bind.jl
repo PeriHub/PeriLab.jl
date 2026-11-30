@@ -27,7 +27,8 @@ end
 function _bind!(t::Table1D, lookup, path::String, ctx::ParseContext)
     field = lookup(t.field_name)
     if field === nothing
-        add_error!(ctx, path, "field \"$(t.field_name)\" required by $(t.source) does not exist")
+        add_error!(ctx, path,
+                   "field \"$(t.field_name)\" required by $(t.source) does not exist")
     elseif !(field isa Vector{Float64})
         add_error!(ctx, path,
                    "field \"$(t.field_name)\" must be a per-node Vector{Float64}, got $(typeof(field))")

@@ -40,7 +40,8 @@ end
     @test ut_conv_error(Int64, "3") == "expected an integer, got \"3\""
     # too large for Int64: an input error, not an InexactError
     @test ut_conv_error(Int64, 1e20) == "expected an integer, got 1.0e20"
-    @test ut_conv_error(Int64, big(2)^70) == "expected an integer, got 1180591620717411303424"
+    @test ut_conv_error(Int64, big(2)^70) ==
+          "expected an integer, got 1180591620717411303424"
     @test ut_conv_error(Union{Int64,String}, 1e20) ==
           "expected an integer or text, got 1.0e20"
     @test ut_conv(Union{Int64,Float64}, 1e20)[1] === 1e20
@@ -91,7 +92,8 @@ end
     @test !PS.has_errors(ctx)
     @test t isa PS.Table1D
     @test t.y == [200.0, 180.0]
-    v, ctx = ut_conv(PS.Dependent, "missing.txt"; directory = dir, alias = "Young's Modulus")
+    v, ctx = ut_conv(PS.Dependent, "missing.txt"; directory = dir,
+                     alias = "Young's Modulus")
     @test v === PS.FAILED
     @test occursin("not found", ctx.errors[1].message)
     @test ut_conv_error(PS.Dependent, true) ==
@@ -136,7 +138,8 @@ end
     @test PS.check_constraints!(list_fs, ["CSV", "Exodus"], "l", ctx)
     @test !PS.check_constraints!(list_fs, ["CSV", "VTK"], "l", ctx)
     @test ctx.errors[end].message == "\"VTK\" is not one of: \"Exodus\", \"CSV\""
-    union_fs = PS.FieldSpec(:u, Union{Nothing,Float64}, PS.opt("U"; default = nothing, min = 0))
+    union_fs = PS.FieldSpec(:u, Union{Nothing,Float64},
+                            PS.opt("U"; default = nothing, min = 0))
     @test PS.check_constraints!(union_fs, nothing, "u", ctx)
 end
 

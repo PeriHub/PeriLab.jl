@@ -139,7 +139,7 @@ function get_2D_matrices(p::Vector{Int64},
     Beta::Vector{Float64} = zeros(p[2] + 1)
 
     for (point_id, (ip_coordinate, ip_weight)) in enumerate(zip(eachrow(ip_coordinates),
-                      eachrow(ip_weights)))
+                                                                eachrow(ip_weights)))
         for jID in 1:(p[2] + 1)
             Neta[jID] = get_recursive_lagrange_shape_functions(xi[2, :], ip_coordinate[2],
                                                                p[2])[jID] *
@@ -184,7 +184,7 @@ function get_3D_matrices(p::Vector{Int64},
     Beta::Vector{Float64} = zeros(p[2] + 1)
     Bpsi::Vector{Float64} = zeros(p[3] + 1)
     for (point_id, (ip_coordinate, ip_weight)) in enumerate(zip(eachrow(ip_coordinates),
-                      eachrow(ip_weights)))
+                                                                eachrow(ip_weights)))
         for kID in 1:(p[3] + 1)
             Npsi[kID] = get_recursive_lagrange_shape_functions(xi[3, :], ip_coordinate[3],
                                                                p[3])[kID] *

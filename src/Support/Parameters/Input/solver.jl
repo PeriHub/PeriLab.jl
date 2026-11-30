@@ -32,17 +32,20 @@ end
     initial_time::Union{Nothing,Float64} = opt("Initial Time"; default = nothing,
                                                quantity = :time)
     "End time of the step (required in Solver); a step of a Multistep Solver may give Additional Time instead"
-    final_time::Union{Nothing,Float64} = opt("Final Time"; default = nothing, quantity = :time)
+    final_time::Union{Nothing,Float64} = opt("Final Time"; default = nothing,
+                                             quantity = :time)
     "Duration of the step, added to the current time; give this or Final Time, which takes precedence"
     additional_time::Union{Nothing,Float64} = opt("Additional Time"; default = nothing,
                                                   quantity = :time)
     "The solver of this step"
     options::SolverOptions = one_of(:solver)
     "Number of time steps; ignored when Fixed dt is set. 1 if not given"
-    number_of_steps::Union{Nothing,Int64} = opt("Number of Steps"; default = nothing, min = 1,
-                                                when = Dict("\$solver" => ["Static", "Newmark",
-                                                "Linear Static Matrix Based",
-                                                "Verlet Matrix Based"]))
+    number_of_steps::Union{Nothing,Int64} = opt("Number of Steps"; default = nothing,
+                                                min = 1,
+                                                when = Dict("\$solver" =>
+                                                                ["Static", "Newmark",
+                                                                    "Linear Static Matrix Based",
+                                                                    "Verlet Matrix Based"]))
     "Evaluates the material models of the blocks"
     material_models::Bool = opt("Material Models"; default = true)
     "Evaluates the damage models of the blocks"
@@ -109,10 +112,10 @@ end
 function model_options(s::SolverParams)
     return [name
             for (name, used) in (("Additive", s.additive_models), ("Damage", s.damage_models),
-                                 ("Pre_Calculation", s.pre_calculation_models),
-                                 ("Thermal", s.thermal_models),
-                                 ("Degradation", s.degradation_models),
-                                 ("Material", s.material_models)) if used]
+                ("Pre_Calculation", s.pre_calculation_models),
+                ("Thermal", s.thermal_models),
+                ("Degradation", s.degradation_models),
+                ("Material", s.material_models)) if used]
 end
 
 "Which stress and strain fields the models compute."

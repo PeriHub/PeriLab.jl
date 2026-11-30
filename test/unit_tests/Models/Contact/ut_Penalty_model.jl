@@ -7,10 +7,15 @@
 @testset "contact_initialize_data" begin
     PeriLab.Data_Manager.initialize_data()
     contact = typed_contact(Dict("C" => Dict{String,Any}("Type" => "Penalty Contact",
-                                                         "Contact Radius" => 0.005,
-                                                         "Contact Groups" => Dict{String,Any}("g" => Dict{String,Any}("Master Block ID" => 2,
-                                                                                                                      "Slave Block ID" => 1,
-                                                                                                                      "Search Radius" => 0.01)))))
+                                                  "Contact Radius" => 0.005,
+                                                  "Contact Groups" =>
+                                                      Dict{String,Any}("g" =>
+                                                                           Dict{String,Any}("Master Block ID" =>
+                                                                                         2,
+                                                                                     "Slave Block ID" =>
+                                                                                         1,
+                                                                                     "Search Radius" =>
+                                                                                         0.01)))))
     model = contact.models["C"]
     PM = PeriLab.Solver_Manager.Model_Factory.Contact.Penalty_Model
     @test model.model isa PM.PenaltyContactParams

@@ -23,9 +23,15 @@ end
                                                           "Final Time" => 1.0,
                                                           key => Dict{String,Any}())))
              for key in ("Verlet", "Static", "Linear Static Matrix Based",
-                         "Verlet Matrix Based", "Newmark")]
+                 "Verlet Matrix Based", "Newmark")]
     @test names ==
-          ["Verlet", "Static", "Linear Static Matrix Based", "Verlet Matrix Based", "Newmark"]
+          [
+        "Verlet",
+        "Static",
+        "Linear Static Matrix Based",
+        "Verlet Matrix Based",
+        "Newmark"
+    ]
 end
 
 @testset "number of steps given or not" begin
@@ -62,10 +68,11 @@ end
 
 function ut_st_deck(; multistep = nothing)
     deck = Dict{String,Any}("Discretization" => Dict{String,Any}("Type" => "Text File",
-                                                                 "Input Mesh File" => "m.txt"),
-                            "Blocks" => Dict{String,Any}("b" => Dict{String,Any}("Block ID" => 1,
-                                                                                 "Density" => 1.0,
-                                                                                 "Horizon" => 1.0)),
+                                             "Input Mesh File" => "m.txt"),
+                            "Blocks" =>
+                                Dict{String,Any}("b" => Dict{String,Any}("Block ID" => 1,
+                                                                  "Density" => 1.0,
+                                                                  "Horizon" => 1.0)),
                             "Models" => Dict{String,Any}())
     if multistep === nothing
         deck["Solver"] = Dict{String,Any}("Initial Time" => 0.0, "Final Time" => 1.0,

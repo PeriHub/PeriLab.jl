@@ -4,11 +4,15 @@
 
 #using Test
 
-ut_cf_group(master, slave) = Dict{String,Any}("Master Block ID" => master,
-                                              "Slave Block ID" => slave,
-                                              "Search Radius" => 0.01)
-ut_cf_model(groups) = Dict{String,Any}("Type" => "Penalty Contact", "Contact Radius" => 0.005,
-                                       "Contact Groups" => groups)
+function ut_cf_group(master, slave)
+    Dict{String,Any}("Master Block ID" => master,
+                     "Slave Block ID" => slave,
+                     "Search Radius" => 0.01)
+end
+function ut_cf_model(groups)
+    Dict{String,Any}("Type" => "Penalty Contact", "Contact Radius" => 0.005,
+                     "Contact Groups" => groups)
+end
 
 @testset "ut_check_valid_contact_model" begin
     PeriLab.Data_Manager.initialize_data()
@@ -38,7 +42,7 @@ ut_cf_model(groups) = Dict{String,Any}("Type" => "Penalty Contact", "Contact Rad
     end
     contact = typed_contact(Dict("cm" => ut_cf_model(Dict("cg" => ut_cf_group(1, 2)))))
     @test isnothing(PeriLab.Solver_Manager.Model_Factory.Contact.check_valid_contact_model(contact,
-                                                                                          block_id))
+                                                                                           block_id))
 end
 @testset "ut_get_double_surfs" begin
     @warn "TBD implentation of double surfs test"

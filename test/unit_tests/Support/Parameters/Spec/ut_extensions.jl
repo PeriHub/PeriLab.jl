@@ -60,8 +60,9 @@ end
     p = PS.parse_section(UTUnions,
                          Dict{String,Any}("Degree" => "1 1", "Value" => 0,
                                           "Node Sets" => Dict{String,Any}("a" => 5,
-                                                                          "b" => "2 3 4",
-                                                                          "Globals" => Dict{String,Any}()),
+                                                           "b" => "2 3 4",
+                                                           "Globals" =>
+                                                               Dict{String,Any}()),
                                           "Flags" => Dict{String,Any}("x" => true)),
                          "S", ctx)
     @test isempty(ctx.errors)
@@ -84,8 +85,11 @@ end
     @test ctx.errors[1].message == "\"Low\" must not exceed \"High\""
     ctx = PS.ParseContext()
     PS.parse_section(UTCheckedHolder,
-                     Dict{String,Any}("Items" => Dict{String,Any}("a" => Dict{String,Any}("Low" => 3.0,
-                                                                                         "High" => 1.0))),
+                     Dict{String,Any}("Items" =>
+                                          Dict{String,Any}("a" => Dict{String,Any}("Low" =>
+                                                                                3.0,
+                                                                            "High" =>
+                                                                                1.0))),
                      "H", ctx)
     @test ctx.errors[1].path == "H.Items.a"
     ctx = PS.ParseContext()

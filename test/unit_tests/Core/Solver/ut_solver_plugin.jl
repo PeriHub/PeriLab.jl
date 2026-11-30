@@ -34,7 +34,8 @@ const UT_BC = UT_SM.Boundary_Conditions.BoundaryCondition
 
 function ut_plugin_params(dict)
     ctx = PeriLab.ParameterSpec.ParseContext()
-    p = PeriLab.ParameterSpec.parse_section(PeriLab.InputDeck.SolverParams, dict, "Solver", ctx)
+    p = PeriLab.ParameterSpec.parse_section(PeriLab.InputDeck.SolverParams, dict, "Solver",
+                                            ctx)
     return p, ctx
 end
 
@@ -44,7 +45,8 @@ end
         params, ctx = ut_plugin_params(Dict{String,Any}("Initial Time" => 0.0,
                                                         "Final Time" => 1.0,
                                                         "Calculate Strain" => true,
-                                                        "UT Plugin" => Dict{String,Any}("Steps" => 4)))
+                                                        "UT Plugin" =>
+                                                            Dict{String,Any}("Steps" => 4)))
         @test isempty(ctx.errors)
         @test PeriLab.InputDeck.solver_name(params) == "UT Plugin"
         calculation = PeriLab.InputDeck.calculation_options(params)
@@ -67,7 +69,8 @@ end
 @testset "with_steps" begin
     PeriLab.ParameterSpec.register_solver("UT Plugin", UTPluginSolver.UTPluginParams)
     try
-        params, _ = ut_plugin_params(Dict{String,Any}("Initial Time" => 0.0, "Final Time" => 1.0,
+        params, _ = ut_plugin_params(Dict{String,Any}("Initial Time" => 0.0,
+                                                      "Final Time" => 1.0,
                                                       "UT Plugin" => Dict{String,Any}()))
         run = UT_SM.create_run(params, ["Material"], ["Material"],
                                PeriLab.InputDeck.calculation_options(params),

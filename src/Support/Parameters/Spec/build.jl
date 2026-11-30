@@ -92,8 +92,10 @@ function _parse_section(T, dict::AbstractDict, path::String, ctx::ParseContext,
 end
 
 # a key of `dict` with a value (an empty section or `key:` without value counts as missing)
-_given(dict::AbstractDict, key::String) = (v = get(dict, key, nothing);
-                                           v !== nothing && !(v isa AbstractDict && isempty(v)))
+function _given(dict::AbstractDict, key::String)
+    (v = get(dict, key, nothing);
+     v !== nothing && !(v isa AbstractDict && isempty(v)))
+end
 
 # `when` of a required group holds for `dict` (values match like enums, ignoring case,
 # spaces and punctuation)
@@ -105,15 +107,17 @@ function _holds(when::Union{Nothing,AbstractDict}, dict::AbstractDict)
         v = dict[key]
         return isempty(given) ||
                any(x -> x == v || (x isa AbstractString && v isa AbstractString &&
-                                   _normalize(x) == _normalize(v)), given)
+                         _normalize(x) == _normalize(v)), given)
     end
 end
 
 const _COUNT_WORDS = ("one", "two", "three", "four")
 _count_word(n::Int) = n <= length(_COUNT_WORDS) ? _COUNT_WORDS[n] : string(n)
 
-_quoted_list(keys) = length(keys) == 1 ? "\"$(only(keys))\"" :
-                     join(["\"$k\"" for k in keys[1:(end - 1)]], ", ") * " or \"$(keys[end])\""
+function _quoted_list(keys)
+    length(keys) == 1 ? "\"$(only(keys))\"" :
+    join(["\"$k\"" for k in keys[1:(end - 1)]], ", ") * " or \"$(keys[end])\""
+end
 
 """
     check_required_groups!(T, dict, path, ctx)

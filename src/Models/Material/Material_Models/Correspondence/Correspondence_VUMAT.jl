@@ -24,7 +24,8 @@ export fields_for_local_synchronization
     number_of_state_variables::Union{Nothing,Int64} = opt("Number of State Variables";
                                                           default = nothing, min = 0)
     "Material name passed to the VUMAT (at most 80 characters)"
-    vumat_material_name::Union{Nothing,String} = opt("VUMAT Material Name"; default = nothing)
+    vumat_material_name::Union{Nothing,String} = opt("VUMAT Material Name";
+                                                     default = nothing)
 end
 key_patterns(::Type{CorrespondenceVUMATParams}) = [r"^Property_\d+$" => Float64]
 __init__() = register_material("Correspondence VUMAT", CorrespondenceVUMATParams)
@@ -240,21 +241,25 @@ Computes the stresses of `nodes`.
 - `stress_N`: Stress of step N.
 - `stress_NP1`: Stress of step N+1, updated in place.
 """
-compute_stresses(nodes::AbstractVector{Int64}, dof::Int64, p::CorrespondenceVUMATParams,
-                 material, time::Float64, dt::Float64,
-                 strain_increment::AbstractArray{Float64,3},
-                 stress_N::AbstractArray{Float64,3}, stress_NP1::AbstractArray{Float64,3}) = _vumat_stresses!(nodes,
-                                                                                                             dof,
-                                                                                                             something(p.number_of_state_variables,
-                                                                                                                       1),
-                                                                                                             p.number_of_properties,
-                                                                                                             something(p.vumat_material_name,
-                                                                                                                       ""),
-                                                                                                             time,
-                                                                                                             dt,
-                                                                                                             strain_increment,
-                                                                                                             stress_N,
-                                                                                                             stress_NP1)
+function compute_stresses(nodes::AbstractVector{Int64}, dof::Int64,
+                          p::CorrespondenceVUMATParams,
+                          material, time::Float64, dt::Float64,
+                          strain_increment::AbstractArray{Float64,3},
+                          stress_N::AbstractArray{Float64,3},
+                          stress_NP1::AbstractArray{Float64,3})
+    _vumat_stresses!(nodes,
+                     dof,
+                     something(p.number_of_state_variables,
+                               1),
+                     p.number_of_properties,
+                     something(p.vumat_material_name,
+                               ""),
+                     time,
+                     dt,
+                     strain_increment,
+                     stress_N,
+                     stress_NP1)
+end
 """
     compute_stresses_ba(nodes, nlist, dof, p, material, time, dt, strain_increment, stress_N, stress_NP1)
 
@@ -272,9 +277,12 @@ Computes the bond-associated stresses of `nodes`.
 - `stress_N`: Stress of step N.
 - `stress_NP1`: Stress of step N+1, updated in place.
 """
-compute_stresses_ba(nodes, nlist, dof::Int64, p::CorrespondenceVUMATParams, material,
-                    time::Float64, dt::Float64, strain_increment, stress_N, stress_NP1) = @abort "Correspondence VUMAT not yet implemented for bond associated."
-
+function compute_stresses_ba(nodes, nlist, dof::Int64, p::CorrespondenceVUMATParams,
+                             material,
+                             time::Float64, dt::Float64, strain_increment, stress_N,
+                             stress_NP1)
+    @abort "Correspondence VUMAT not yet implemented for bond associated."
+end
 
 """
     VUMAT_interface()

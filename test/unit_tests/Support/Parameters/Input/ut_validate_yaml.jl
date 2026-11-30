@@ -5,16 +5,22 @@
 using Test
 
 function ut_valid_params()
-    return Dict{Any,Any}("PeriLab" => Dict{Any,Any}("Discretization" => Dict{Any,Any}("Type" => "Text File",
-                                                                                     "Input Mesh File" => "m.txt"),
-                                                    "Blocks" => Dict{Any,Any}("block_1" => Dict{Any,Any}("Block ID" => 1,
-                                                                                                         "Density" => 1.0,
-                                                                                                         "Horizon" => 1.0)),
-                                                    "Models" => Dict{Any,Any}("Material Models" => Dict{Any,Any}("mat_1" => Dict{Any,Any}("Material Model" => "Bond-based Elastic",
-                                                                                                                                        "Bulk Modulus" => 1.0))),
-                                                    "Solver" => Dict{Any,Any}("Initial Time" => 0.0,
-                                                                              "Final Time" => 1.0,
-                                                                              "Verlet" => Dict{Any,Any}())))
+    return Dict{Any,Any}("PeriLab" => Dict{Any,Any}("Discretization" =>
+                                           Dict{Any,Any}("Type" => "Text File",
+                                                         "Input Mesh File" => "m.txt"),
+                                       "Blocks" => Dict{Any,Any}("block_1" =>
+                                                         Dict{Any,Any}("Block ID" => 1,
+                                                                       "Density" => 1.0,
+                                                                       "Horizon" => 1.0)),
+                                       "Models" => Dict{Any,Any}("Material Models" =>
+                                                         Dict{Any,Any}("mat_1" =>
+                                                                           Dict{Any,Any}("Material Model" => "Bond-based Elastic",
+                                                                                     "Bulk Modulus" =>
+                                                                                         1.0))),
+                                       "Solver" =>
+                                           Dict{Any,Any}("Initial Time" => 0.0,
+                                                         "Final Time" => 1.0,
+                                                         "Verlet" => Dict{Any,Any}())))
 end
 
 @testset "validate_input returns the typed input" begin
@@ -22,7 +28,8 @@ end
     deck, input = PeriLab.IO.validate_input(params)
     @test deck === params["PeriLab"]
     @test input isa PeriLab.InputDeck.PeriLabInput
-    @test input.sections.solver.options isa PeriLab.Solver_Manager.Verlet_Solver.VerletParams
+    @test input.sections.solver.options isa
+          PeriLab.Solver_Manager.Verlet_Solver.VerletParams
 end
 
 @testset "read_input_deck" begin
@@ -56,7 +63,6 @@ end
     @test PeriLab.InputDeck.solver_steps(input) == [-1]
 end
 
-
 @testset "no_strict flag" begin
     params = ut_valid_params()
     params["PeriLab"]["Solver"]["Unused Option"] = 1
@@ -65,7 +71,7 @@ end
           params["PeriLab"]
     params["PeriLab"]["Solver"]["final time"] = 2.0       # case-only typo: always an error
     @test_throws PeriLab.PeriLabError PeriLab.IO.validate_input(params;
-                                                                              no_strict = true)
+                                                                no_strict = true)
     @test PeriLab.parse_commandline(["--no_strict", "a.yaml"])["no_strict"] == true
     @test PeriLab.parse_commandline(["a.yaml"])["no_strict"] == false
 end
@@ -83,4 +89,3 @@ end
         PeriLab.IO.validate_input(params)
     end
 end
-

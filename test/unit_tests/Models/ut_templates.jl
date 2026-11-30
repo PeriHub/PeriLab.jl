@@ -23,7 +23,8 @@ function ut_same_interface(template, P_template, model, P_model, functions)
         t = ut_signature(getfield(template, f), P_template)
         m = ut_signature(getfield(model, f), P_model)
         @test length(t) == length(m) &&
-              all(a === :params ? b === :params : b !== :params && b <: a for (a, b) in zip(t, m))
+              all(a === :params ? b === :params : b !== :params && b <: a
+                  for (a, b) in zip(t, m))
     end
 end
 
@@ -51,7 +52,8 @@ end
     C = UT_MF.Material.Correspondence
     CT = C.Correspondence_template
     CE = C.Correspondence_Elastic
-    ut_same_interface(CT, CT.CorrespondenceTemplateParams, CE, CE.CorrespondenceElasticParams,
+    ut_same_interface(CT, CT.CorrespondenceTemplateParams, CE,
+                      CE.CorrespondenceElasticParams,
                       (:init_model, :compute_stresses, :compute_stresses_ba,
                        :fields_for_local_synchronization))
     @test !CT.fe_support()
@@ -160,16 +162,16 @@ end
 @testset "every model category is called the same way" begin
     # init_model(nodes, p, ctx, block), compute_model(nodes, p, ctx, block, time, dt)
     for (mod, P) in ((UT_MF.Material.Bondbased_Elastic,
-                      UT_MF.Material.Bondbased_Elastic.BondbasedElasticParams),
-                     (UT_MF.Damage.Critical_Stretch,
-                      UT_MF.Damage.Critical_Stretch.CriticalStretchParams),
-                     (UT_MF.Thermal.Heat_Transfer, UT_MF.Thermal.Heat_Transfer.HeatTransferParams),
-                     (UT_MF.Degradation.Bondbased_Corrosion,
-                      UT_MF.Degradation.Bondbased_Corrosion.BondbasedCorrosionParams),
-                     (UT_MF.Additive.Additive_template,
-                      UT_MF.Additive.Additive_template.AdditiveTemplateParams),
-                     (UT_MF.Pre_Calculation.Shape_Tensor,
-                      UT_MF.Pre_Calculation.Shape_Tensor.ShapeTensorParams))
+        UT_MF.Material.Bondbased_Elastic.BondbasedElasticParams),
+        (UT_MF.Damage.Critical_Stretch,
+        UT_MF.Damage.Critical_Stretch.CriticalStretchParams),
+        (UT_MF.Thermal.Heat_Transfer, UT_MF.Thermal.Heat_Transfer.HeatTransferParams),
+        (UT_MF.Degradation.Bondbased_Corrosion,
+        UT_MF.Degradation.Bondbased_Corrosion.BondbasedCorrosionParams),
+        (UT_MF.Additive.Additive_template,
+        UT_MF.Additive.Additive_template.AdditiveTemplateParams),
+        (UT_MF.Pre_Calculation.Shape_Tensor,
+        UT_MF.Pre_Calculation.Shape_Tensor.ShapeTensorParams))
         init = ut_signature(mod.init_model, P)
         compute = ut_signature(mod.compute_model, P)
         @test length(init) == 4 && init[2] === :params && Int64 <: init[4]
@@ -187,10 +189,12 @@ end
                                                  Dict{String,Any}("Initial Time" => 0.0,
                                                                   "Final Time" => 2.0,
                                                                   "Number of Steps" => 4,
-                                                                  "Verlet" => Dict{String,Any}()),
+                                                                  "Verlet" =>
+                                                                      Dict{String,Any}()),
                                                  "Solver", ctx)
     time, state = ST.init_solver(ST.SolverTemplateParams(1.0, -1.0, 0.0), params,
-                                 ["Material"], Dict{String,Any}(), Dict{Int64,Vector{Int64}}())
+                                 ["Material"], Dict{String,Any}(),
+                                 Dict{Int64,Vector{Int64}}())
     @test time == PeriLab.Solver_Manager.TimeWindow(0.0, 2.0, 0.5, 4)
     @test state === nothing
     SM = PeriLab.Solver_Manager

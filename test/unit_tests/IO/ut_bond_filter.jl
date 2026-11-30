@@ -34,8 +34,10 @@
     #first value not important
     for i in 2:5
         intersect_inf_plane,
-        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:, 1],
-                                                                                          data[:, i],
+        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:,
+                                                                                               1],
+                                                                                          data[:,
+                                                                                               i],
                                                                                           lower_left_corner,
                                                                                           normal)
         @test intersect_inf_plane == test_vals[i]
@@ -43,8 +45,10 @@
     end
 
     intersect_inf_plane,
-    x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:, 6],
-                                                                                      data[:, 5],
+    x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:,
+                                                                                           6],
+                                                                                      data[:,
+                                                                                           5],
                                                                                       lower_left_corner,
                                                                                       normal)
     @test intersect_inf_plane == false
@@ -56,8 +60,10 @@
 
     for i in 2:5
         intersect_inf_plane,
-        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:, 1],
-                                                                                          data[:, i],
+        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:,
+                                                                                               1],
+                                                                                          data[:,
+                                                                                               i],
                                                                                           lower_left_corner,
                                                                                           normal)
         @test intersect_inf_plane == test_vals[i]
@@ -68,8 +74,10 @@
     #first value not important
     for i in 2:5
         intersect_inf_plane,
-        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:, 1],
-                                                                                          data[:, i],
+        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:,
+                                                                                               1],
+                                                                                          data[:,
+                                                                                               i],
                                                                                           lower_left_corner,
                                                                                           normal)
         @test intersect_inf_plane == test_vals[i]
@@ -104,8 +112,10 @@ end
     #first value not important
     for i in 2:5
         intersect_inf_plane,
-        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:, 1],
-                                                                                          data[:, i],
+        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:,
+                                                                                               1],
+                                                                                          data[:,
+                                                                                               i],
                                                                                           lower_left_corner,
                                                                                           normal)
         @test intersect_inf_plane == test_vals[i]
@@ -113,8 +123,10 @@ end
     end
 
     intersect_inf_plane,
-    x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:, 6],
-                                                                                      data[:, 5],
+    x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:,
+                                                                                           6],
+                                                                                      data[:,
+                                                                                           5],
                                                                                       lower_left_corner,
                                                                                       normal)
     @test intersect_inf_plane == false
@@ -125,8 +137,10 @@ end
     #first value not important
     for i in 2:5
         intersect_inf_plane,
-        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:, 1],
-                                                                                          data[:, i],
+        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:,
+                                                                                               1],
+                                                                                          data[:,
+                                                                                               i],
                                                                                           lower_left_corner,
                                                                                           normal)
         @test intersect_inf_plane == test_vals[i]
@@ -137,8 +151,10 @@ end
     #first value not important
     for i in 2:5
         intersect_inf_plane,
-        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:, 1],
-                                                                                          data[:, i],
+        x = PeriLab.IO.Bond_Filter.Rectangular_Plane_Filter.bond_intersect_infinite_plane(data[:,
+                                                                                               1],
+                                                                                          data[:,
+                                                                                               i],
                                                                                           lower_left_corner,
                                                                                           normal)
         @test intersect_inf_plane == test_vals[i]
@@ -249,12 +265,12 @@ end
 
     filter = typed_section(PeriLab.InputDeck.BondFilterParams,
                            Dict("Type" => "Disk", "Center X" => 0.0,
-                  "Center Y" => 0.0,
-                  "Center Z" => 0.0,
-                  "Normal X" => 0.0,
-                  "Normal Y" => 0.0,
-                  "Normal Z" => 1.0,
-                  "Radius" => 1.0))
+                                "Center Y" => 0.0,
+                                "Center Z" => 0.0,
+                                "Normal X" => 0.0,
+                                "Normal Y" => 0.0,
+                                "Normal Z" => 1.0,
+                                "Radius" => 1.0))
 
     nlist = [
         [2, 3, 4, 5, 6, 7, 8],
@@ -326,17 +342,18 @@ end
     data[3, 6] = 1.0
 
     filter = typed_section(PeriLab.InputDeck.BondFilterParams,
-                           Dict("Type" => "Rectangular_Plane", "Lower Left Corner X" => -0.5,
-                  "Lower Left Corner Y" => -0.5,
-                  "Lower Left Corner Z" => 0.0,
-                  "Bottom Unit Vector X" => 1.0,
-                  "Bottom Unit Vector Y" => 0.0,
-                  "Bottom Unit Vector Z" => 0.0,
-                  "Normal X" => 0.0,
-                  "Normal Y" => 0.0,
-                  "Normal Z" => 1.0,
-                  "Bottom Length" => 1.0,
-                  "Side Length" => 1.0))
+                           Dict("Type" => "Rectangular_Plane",
+                                "Lower Left Corner X" => -0.5,
+                                "Lower Left Corner Y" => -0.5,
+                                "Lower Left Corner Z" => 0.0,
+                                "Bottom Unit Vector X" => 1.0,
+                                "Bottom Unit Vector Y" => 0.0,
+                                "Bottom Unit Vector Z" => 0.0,
+                                "Normal X" => 0.0,
+                                "Normal Y" => 0.0,
+                                "Normal Z" => 1.0,
+                                "Bottom Length" => 1.0,
+                                "Side Length" => 1.0))
 
     nlist = [
         [2, 3, 4, 5, 6],

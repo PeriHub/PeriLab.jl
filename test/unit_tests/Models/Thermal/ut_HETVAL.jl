@@ -8,7 +8,7 @@ using LinearAlgebra
 # using .PeriLab
 @testset "get_name" begin
     @test parentmodule(PeriLab.ParameterSpec.lookup_model(:thermal, "HETVAL")) ===
-      PeriLab.Solver_Manager.Model_Factory.Thermal.HETVAL
+          PeriLab.Solver_Manager.Model_Factory.Thermal.HETVAL
 end
 @testset "init exceptions" begin
     nodes = 2
@@ -29,16 +29,17 @@ end
     th = hetval(Dict("File" => file * "_not_there"))
     @test_logs (:error,
                 "File $(joinpath(pwd(), directory, file * "_not_there")) does not exist, please check name and directory.") @test_throws PeriLab.PeriLabError HV.init_model(Vector{Int64}(1:nodes),
-                                                                                                                                                                              th.model,
-                                                                                                                                                                              th,
-                                                                                                                                                                              1)
+                                                                                                                                                                            th.model,
+                                                                                                                                                                            th,
+                                                                                                                                                                            1)
 
-    th = hetval(Dict("File" => file, "Predefined Field Names" => "test_field_2 test_field_3"))
+    th = hetval(Dict("File" => file,
+                     "Predefined Field Names" => "test_field_2 test_field_3"))
     @test_logs (:error,
                 "Predefined field ''test_field_2'' is not defined in the mesh file.") @test_throws PeriLab.PeriLabError HV.init_model(Vector{Int64}(1:nodes),
-                                                                                                                                  th.model,
-                                                                                                                                  th,
-                                                                                                                                  1)
+                                                                                                                                      th.model,
+                                                                                                                                      th,
+                                                                                                                                      1)
 
     test_1 = PeriLab.Data_Manager.create_constant_node_scalar_field("test_field_2", Float64)
     test_1[1] = 7.3

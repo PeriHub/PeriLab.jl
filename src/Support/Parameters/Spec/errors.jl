@@ -11,7 +11,9 @@ programming error in a module, not a problem in the user's input deck.
 struct ParamsDefinitionError <: Exception
     msg::String
 end
-Base.showerror(io::IO, e::ParamsDefinitionError) = print(io, "ParamsDefinitionError: ", e.msg)
+function Base.showerror(io::IO, e::ParamsDefinitionError)
+    print(io, "ParamsDefinitionError: ", e.msg)
+end
 
 """
     InputError(path, message, severity)
@@ -140,6 +142,7 @@ the input deck sets `Strict Validation: false`.
 function strict_mode(input::AbstractDict; no_strict_flag::Bool = false)
     no_strict_flag && return false
     value = get(input, "Strict Validation", true)
-    value isa Bool || @abort "\"Strict Validation\" must be true or false, got $(repr(value))"
+    value isa Bool ||
+        @abort "\"Strict Validation\" must be true or false, got $(repr(value))"
     return value
 end

@@ -37,7 +37,8 @@ every problem at once and aborts if there is an error. Returns the
 `params["PeriLab"]` dict and the typed `PeriLabInput`.
 """
 function validate_input(params; directory::AbstractString = "", no_strict::Bool = false)
-    if !(params isa AbstractDict) || !haskey(params, "PeriLab") || !(params["PeriLab"] isa AbstractDict) ||
+    if !(params isa AbstractDict) || !haskey(params, "PeriLab") ||
+       !(params["PeriLab"] isa AbstractDict) ||
        length(params["PeriLab"]) < 2
         @abort "Yaml file is not valid."
         return

@@ -13,7 +13,8 @@ import ......ParameterSpec: check!, key_patterns
     "HETVAL library, relative to the input deck"
     file::String = req("File")
     "Size of the state variable field passed to the HETVAL"
-    number_of_state_variables::Int64 = opt("Number of State Variables"; default = 1, min = 1)
+    number_of_state_variables::Int64 = opt("Number of State Variables"; default = 1,
+                                           min = 1)
     "Material name passed to the HETVAL (at most 80 characters)"
     hetval_material_name::Union{Nothing,String} = opt("HETVAL Material Name";
                                                       default = nothing)

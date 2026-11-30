@@ -63,8 +63,10 @@ end
     dict = Dict{String,Any}("Horizon" => 1,
                             "Filter" => Dict{String,Any}("Radius" => 0.5),
                             "Mode" => "Fast Mode",
-                            "Sets" => Dict{String,Any}("left" => Dict{String,Any}("Radius" => 1.0,
-                                                                                  "Allow Contact" => true)))
+                            "Sets" => Dict{String,Any}("left" =>
+                                                 Dict{String,Any}("Radius" => 1.0,
+                                                                  "Allow Contact" =>
+                                                                      true)))
     ctx = PS.ParseContext()
     p = PS.parse_section(UTOuter, dict, "Disc", ctx)
     @test isempty(ctx.errors)
@@ -170,58 +172,59 @@ function ut_definition_error(ex)
 end
 
 @testset "definition-time errors" begin
-    cases = [(:(PS.@params struct UTBad1
-                    x::Float64
-                end),
-              "UTBad1: field `x` must be written as `x::Type = req(\"YAML key\"; ...)`, `x::Type = opt(\"YAML key\"; default = ...)` or `x::AbstractType = one_of(:category)`"),
-             (:(PS.@params struct UTBad2
-                    x::Float64 = 3.0
-                end),
-              "UTBad2: field `x` must be written as"),
-             (:(PS.@params struct UTBad3
-                    x::Matrix{Float64} = req("X")
-                end),
-              "UTBad3.x: unsupported field type Matrix{Float64}"),
-             (:(PS.@params struct UTBad4
-                    x::Float64 = opt("X")
-                end),
-              "UTBad4.x: opt(\"X\") needs a default"),
-             (:(PS.@params struct UTBad5
-                    x::Float64 = opt("X"; default = -1.0, min = 0)
-                end),
-              "UTBad5.x: default -1.0 is invalid: -1.0 is below minimum 0"),
-             (:(PS.@params struct UTBad6
-                    m::UTMode = opt("Mode"; default = "Turbo")
-                end),
-              "UTBad6.m: default \"Turbo\" is invalid: \"Turbo\" is not one of: FastMode, SafeMode"),
-             (:(PS.@params struct UTBad7
-                    a::Float64 = req("X")
-                    b::Float64 = req("X")
-                end),
-              "UTBad7.b: YAML key \"X\" is already used by field `a`"),
-             (:(PS.@params struct UTBad8
-                    s::String = req("S"; min = 0)
-                end),
-              "UTBad8.s: min/max are only allowed on numeric fields"),
-             (:(PS.@params mutable struct UTBad9
-                    x::Float64 = req("X")
-                end),
-              "@params structs must be immutable"),
-             (:(PS.@params struct UTBad10
-                    inner::UTDependentMat = req("Inner")
-                end),
-              "UTBad10.inner: nested section type UTDependentMat contains Dependent fields; this is not supported"),
-             (:(PS.@params struct UTBad11
-                    "Neighborhood radius"
-                    x::Float64 = req("X"; description = "Neighborhood radius")
-                end),
-              "UTBad11: field `x` has a docstring and a description; keep one"),
-             (:(PS.@params "Section" "Section" struct UTBad12
-                    x::Float64 = req("X")
-                end),
-              "@params: write `@params struct Name ... end`"),
-             (:(PS.@params x = 1),
-              "@params must be applied to a struct definition")]
+    cases = [
+        (:(PS.@params struct UTBad1
+               x::Float64
+           end),
+         "UTBad1: field `x` must be written as `x::Type = req(\"YAML key\"; ...)`, `x::Type = opt(\"YAML key\"; default = ...)` or `x::AbstractType = one_of(:category)`"),
+        (:(PS.@params struct UTBad2
+               x::Float64 = 3.0
+           end),
+         "UTBad2: field `x` must be written as"),
+        (:(PS.@params struct UTBad3
+               x::Matrix{Float64} = req("X")
+           end),
+         "UTBad3.x: unsupported field type Matrix{Float64}"),
+        (:(PS.@params struct UTBad4
+               x::Float64 = opt("X")
+           end),
+         "UTBad4.x: opt(\"X\") needs a default"),
+        (:(PS.@params struct UTBad5
+               x::Float64 = opt("X"; default = -1.0, min = 0)
+           end),
+         "UTBad5.x: default -1.0 is invalid: -1.0 is below minimum 0"),
+        (:(PS.@params struct UTBad6
+               m::UTMode = opt("Mode"; default = "Turbo")
+           end),
+         "UTBad6.m: default \"Turbo\" is invalid: \"Turbo\" is not one of: FastMode, SafeMode"),
+        (:(PS.@params struct UTBad7
+               a::Float64 = req("X")
+               b::Float64 = req("X")
+           end),
+         "UTBad7.b: YAML key \"X\" is already used by field `a`"),
+        (:(PS.@params struct UTBad8
+               s::String = req("S"; min = 0)
+           end),
+         "UTBad8.s: min/max are only allowed on numeric fields"),
+        (:(PS.@params mutable struct UTBad9
+               x::Float64 = req("X")
+           end),
+         "@params structs must be immutable"),
+        (:(PS.@params struct UTBad10
+               inner::UTDependentMat = req("Inner")
+           end),
+         "UTBad10.inner: nested section type UTDependentMat contains Dependent fields; this is not supported"),
+        (:(PS.@params struct UTBad11
+               "Neighborhood radius"
+               x::Float64 = req("X"; description = "Neighborhood radius")
+           end),
+         "UTBad11: field `x` has a docstring and a description; keep one"),
+        (:(PS.@params "Section" "Section" struct UTBad12
+               x::Float64 = req("X")
+           end),
+         "@params: write `@params struct Name ... end`"),
+        (:(PS.@params x = 1),
+         "@params must be applied to a struct definition")]
     for (ex, expected) in cases
         e = ut_definition_error(ex)
         @test e isa PS.ParamsDefinitionError
@@ -273,13 +276,16 @@ end
     T = getfield(@__MODULE__, :UTOptionalDependent)
     @test PS.parameter_spec(T)[1].type === Union{Nothing,PS.Dependent}
     dir = mktempdir()
-    write(joinpath(dir, "Ex.txt"), "header: Temperature Young's_Modulus_X\n0 200\n100 180\n")
+    write(joinpath(dir, "Ex.txt"),
+          "header: Temperature Young's_Modulus_X\n0 200\n100 180\n")
     ctx = PS.ParseContext(directory = dir)
     absent = PS.parse_section(T, Dict{String,Any}("Poisson's Ratio" => 0.3), "M", ctx)
-    constant = PS.parse_section(T, Dict{String,Any}("Young's Modulus X" => 210.0,
-                                                    "Poisson's Ratio" => 0.3), "M", ctx)
-    table = PS.parse_section(T, Dict{String,Any}("Young's Modulus X" => "Ex.txt",
+    constant = PS.parse_section(T,
+                                Dict{String,Any}("Young's Modulus X" => 210.0,
                                                  "Poisson's Ratio" => 0.3), "M", ctx)
+    table = PS.parse_section(T,
+                             Dict{String,Any}("Young's Modulus X" => "Ex.txt",
+                                              "Poisson's Ratio" => 0.3), "M", ctx)
     @test isempty(ctx.errors)
     @test absent.youngs_modulus_x === nothing && isconcretetype(typeof(absent))
     @test constant.youngs_modulus_x isa PS.Constant && isconcretetype(typeof(constant))
@@ -292,10 +298,12 @@ end
     write(joinpath(dir, "bad.txt"), "header: Temperature Other\n0 1\n1 2\n")
     write(joinpath(dir, "neg.txt"), "header: Temperature Young's_Modulus_X\n0 -1\n1 2\n")
     ctx = PS.ParseContext(directory = dir)
-    PS.parse_section(T, Dict{String,Any}("Young's Modulus X" => "bad.txt",
-                                         "Poisson's Ratio" => 0.3), "M", ctx)
+    PS.parse_section(T,
+                     Dict{String,Any}("Young's Modulus X" => "bad.txt",
+                                      "Poisson's Ratio" => 0.3), "M", ctx)
     @test occursin("has no column \"Young's_Modulus_X\"", ctx.errors[end].message)
-    PS.parse_section(T, Dict{String,Any}("Young's Modulus X" => "neg.txt",
-                                         "Poisson's Ratio" => 0.3), "M", ctx)
+    PS.parse_section(T,
+                     Dict{String,Any}("Young's Modulus X" => "neg.txt",
+                                      "Poisson's Ratio" => 0.3), "M", ctx)
     @test ctx.errors[end].message == "-1.0 is below minimum 0"
 end

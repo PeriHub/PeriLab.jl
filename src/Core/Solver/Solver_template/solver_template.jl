@@ -15,7 +15,8 @@ import ..Solver_Common: prepare_solver, time_step!
 The keys of the solver's section in the input deck, e.g.
 `Solver: {Final Time: 1.0, Solver Template: {Safety Factor: 0.9}}`.
 """
-@params "Template of a solver; copy it to add a new solver" struct SolverTemplateParams <: SolverOptions
+@params "Template of a solver; copy it to add a new solver" struct SolverTemplateParams <:
+                                                                   SolverOptions
     "Factor on the stable time step; values below 1 add a safety margin"
     safety_factor::Float64 = opt("Safety Factor"; default = 1.0, min = 0)
     "Time step to use instead of the stable time step; -1: compute it from the stable time step and the safety factor"
@@ -38,7 +39,8 @@ function init_solver(options::SolverTemplateParams, params::SolverParams,
     initial_time = start_time(params, Data_Manager.get_current_time())
     final_time = end_time(params, Data_Manager.get_current_time())
     nsteps = something(params.number_of_steps, 1)
-    return TimeWindow(initial_time, final_time, (final_time - initial_time) / nsteps, nsteps),
+    return TimeWindow(initial_time, final_time, (final_time - initial_time) / nsteps,
+                      nsteps),
            nothing
 end
 

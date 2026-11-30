@@ -5,9 +5,11 @@
 #using Test
 # using PeriLab
 PeriLab.Data_Manager.initialize_data()
-ut_fem(material) = typed_section(PeriLab.InputDeck.FEMParams,
-                                 Dict{String,Any}("Degree" => 1, "Element Type" => "Lagrange",
-                                                  "Material Model" => material))
+function ut_fem(material)
+    typed_section(PeriLab.InputDeck.FEMParams,
+                  Dict{String,Any}("Degree" => 1, "Element Type" => "Lagrange",
+                                   "Material Model" => material))
+end
 
 @testset "ut_init_FEM" begin
     nelements = 2
@@ -54,21 +56,23 @@ ut_fem(material) = typed_section(PeriLab.InputDeck.FEMParams,
     topology[2, 4] = 6
     PeriLab.Data_Manager.data["block_id_list"] = [1, 2]
 
-    material_models = Dict("No FEM Model" => Dict("Material Model" => "Correspondence Elastic",
-                                                                                                            "Symmetry" => "isotropic plane strain",
-                                                                                                            "Young's Modulus" => 2.5e+3,
-                                                                                                            "Poisson's Ratio" => 0.33,
-                                                                                                            "Shear Modulus" => 2.0e3))
+    material_models = Dict("No FEM Model" =>
+                               Dict("Material Model" => "Correspondence Elastic",
+                                    "Symmetry" => "isotropic plane strain",
+                                    "Young's Modulus" => 2.5e+3,
+                                    "Poisson's Ratio" => 0.33,
+                                    "Shear Modulus" => 2.0e3))
     @test_logs (:error,
                 "The FEM material model Elastic Model is not defined") @test_throws PeriLab.PeriLabError begin
         PeriLab.Solver_Manager.FEM.init_FEM(ut_fem("Elastic Model"), material_models)
     end
 
-    material_models = Dict("Elastic Model" => Dict("Material Model" => "Correspondence Elastic",
-                                                                                                             "Symmetry" => "isotropic plane strain",
-                                                                                                             "Young's Modulus" => 2.5e+3,
-                                                                                                             "Poisson's Ratio" => 0.33,
-                                                                                                             "Shear Modulus" => 2.0e3))
+    material_models = Dict("Elastic Model" =>
+                               Dict("Material Model" => "Correspondence Elastic",
+                                    "Symmetry" => "isotropic plane strain",
+                                    "Young's Modulus" => 2.5e+3,
+                                    "Poisson's Ratio" => 0.33,
+                                    "Shear Modulus" => 2.0e3))
     @test_logs (:error,
                 "FEM Material must have the field Material Gradient. This is the Hooke matrix for linear elasticity. Please use elastic correspondence or the UMAT interace.") @test_throws PeriLab.PeriLabError begin
         PeriLab.Solver_Manager.FEM.init_FEM(ut_fem("Elastic Model"), material_models)
@@ -152,11 +156,12 @@ end
     topology[2, 4] = 6
     PeriLab.Data_Manager.data["block_id_list"] = [1, 2]
 
-    material_models = Dict("Elastic Model" => Dict("Material Model" => "Correspondence Elastic",
-                                                                                                 "Symmetry" => "isotropic plane strain",
-                                                                                                 "Young's Modulus" => 1.5,
-                                                                                                 "Poisson's Ratio" => 0.33,
-                                                                                                 "Shear Modulus" => 0.5639))
+    material_models = Dict("Elastic Model" =>
+                               Dict("Material Model" => "Correspondence Elastic",
+                                    "Symmetry" => "isotropic plane strain",
+                                    "Young's Modulus" => 1.5,
+                                    "Poisson's Ratio" => 0.33,
+                                    "Shear Modulus" => 0.5639))
 
     PeriLab.Solver_Manager.FEM.init_FEM(ut_fem("Elastic Model"), material_models)
     elements = Vector{Int64}([1, 2])

@@ -32,13 +32,16 @@ end
     write(joinpath(dir, "topo.txt"), "1 2 3\n")
     ctx = PS.ParseContext()
     d = PS.convert_value(ID.DiscretizationParams,
-                         Dict{String,Any}("Type" => "Text File", "Input Mesh File" => "m.txt",
-                                          "Input External Topology" => Dict{String,Any}("File" => "topo.txt")),
+                         Dict{String,Any}("Type" => "Text File",
+                                          "Input Mesh File" => "m.txt",
+                                          "Input External Topology" =>
+                                              Dict{String,Any}("File" => "topo.txt")),
                          "D", ctx)
     @test PeriLab.IO.external_topology_file(d, dir) == "topo.txt"
     @test_throws PeriLab.PeriLabError PeriLab.IO.external_topology_file(d, mktempdir())
     d2 = PS.convert_value(ID.DiscretizationParams,
-                          Dict{String,Any}("Type" => "Text File", "Input Mesh File" => "m.txt"),
+                          Dict{String,Any}("Type" => "Text File",
+                                           "Input Mesh File" => "m.txt"),
                           "D", ctx)
     @test PeriLab.IO.external_topology_file(d2, dir) === nothing
 end

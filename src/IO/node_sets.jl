@@ -80,7 +80,7 @@ function read_node_sets(d::DiscretizationParams, path::String, mesh_df::DataFram
             end
             header_line, header = get_header(joinpath(path, value))
             nodes = CSV.read(joinpath(path, value), DataFrame; delim = " ", header = false,
-                             skipto = header_line + 1,)
+                             skipto = header_line + 1)
             if size(nodes) == (0, 0)
                 @abort "Node set file is empty " * value * ". The node set is excluded."
                 return

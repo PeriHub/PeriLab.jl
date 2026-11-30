@@ -287,12 +287,12 @@ function get_Jacobian(elements::Vector{Int64},
             for idof in 1:dof
                 for jdof in 1:dof
                     jacobian[id_el, id_int, idof,
-                    jdof] = dot(coordinates[topology[id_el,
+                             jdof] = dot(coordinates[topology[id_el,
                                                               :],
-                                                              idof],
-                                                              B[id_int,
-                                                              mapping .+ (jdof - 1),
-                                                              jdof])
+                                                     idof],
+                                         B[id_int,
+                                           mapping .+ (jdof - 1),
+                                           jdof])
                 end
             end
 
@@ -304,8 +304,8 @@ function get_Jacobian(elements::Vector{Int64},
                 return
             end
             jacobian[id_el, id_int, :,
-            :] = invert(jacobian[id_el, id_int, :, :],
-                                                   "Jacobian in FEM Module is singular.")
+                     :] = invert(jacobian[id_el, id_int, :, :],
+                                 "Jacobian in FEM Module is singular.")
         end
     end
     return jacobian, determinant_jacobian
@@ -381,13 +381,13 @@ function create_B_matrix(elements::Vector{Int64},
         for id_int in eachindex(B[1, :, 1, 1])
             for id_nodes in 1:nnodes
                 B[id_el, id_int, ((id_nodes - 1) * dof + 1):((id_nodes) * dof),
-                :] = jacobian[id_el,
-                                                                                              id_int,
-                                                                                              :,
-                                                                                              :] *
-                                                                                     B_elem[id_int,
-                                                                                            ((id_nodes - 1) * dof + 1):(id_nodes * dof),
-                                                                                            :]
+                  :] = jacobian[id_el,
+                                id_int,
+                                :,
+                                :] *
+                       B_elem[id_int,
+                              ((id_nodes - 1) * dof + 1):(id_nodes * dof),
+                              :]
             end
         end
     end

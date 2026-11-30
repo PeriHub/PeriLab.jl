@@ -76,13 +76,13 @@ function init_coupling_model(nodes, fem::FEMParams)
     @info "Create Coupling Matrix"
     for (coupling_node, coupling_element) in pairs(coupling_dict)
         @timeit "compute_coupling_matrix" coupling_matrix[coupling_node, :,
-        :] = compute_coupling_matrix(coordinates,
-                                                                                                         el_topology,
-                                                                                                         coupling_node,
-                                                                                                         coupling_element,
-                                                                                                         kappa,
-                                                                                                         p,
-                                                                                                         dof)
+                                                          :] = compute_coupling_matrix(coordinates,
+                                                                                       el_topology,
+                                                                                       coupling_node,
+                                                                                       coupling_element,
+                                                                                       kappa,
+                                                                                       p,
+                                                                                       dof)
         rho[coupling_node] *= (1 - weight_coefficient)
     end
     Data_Manager.set_coupling_dict(coupling_dict)
@@ -144,8 +144,8 @@ function compute_coupling(coupling::FEMCouplingParams)
         vol = vcat(volume[coupling_node], volume[el_topology[coupling_element, :]])
 
         force_densities[topo,
-        :] -= coupling_matrix[coupling_node, :, :] *
-                                    displacements[topo, :] ./ vol
+                        :] -= coupling_matrix[coupling_node, :, :] *
+                              displacements[topo, :] ./ vol
 
         #force_densities[topo, :] +=
 
@@ -286,7 +286,7 @@ function find_point_in_elements(coordinates, el_topology, points_to_check, dof,
                                                                      dof,
                                                                      el_centroid,
                                                                      coordinates[points_to_check,
-                                                                     :],
+                                                                                 :],
                                                                      search_radius,
                                                                      near_points,
                                                                      true)

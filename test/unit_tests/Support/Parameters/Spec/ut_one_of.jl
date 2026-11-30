@@ -64,7 +64,8 @@ end
         @test ut_messages(ctx) == [("Trip", "one ut drive is required: Boat, Car")]
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0, "Car" => Dict{String,Any}(),
                                           "Boat" => Dict{String,Any}("Depth" => 1.0)))
-        @test ut_messages(ctx) == [("Trip", "only one ut drive may be given, found: Boat, Car")]
+        @test ut_messages(ctx) ==
+              [("Trip", "only one ut drive may be given, found: Boat, Car")]
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0, "Cart" => Dict{String,Any}()))
         @test ("Trip", "one ut drive is required: Boat, Car") in ut_messages(ctx)
         @test ("Trip.Cart", "unknown key — did you mean \"Car\"?") in ut_messages(ctx)
@@ -102,7 +103,8 @@ end
         @test ut_messages(ctx) == [("Trip.Boat.Depth", "missing (required by UTBoat)")]
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0,
                                           "Car" => Dict{String,Any}("Sped" => 1.0)))
-        @test ut_messages(ctx) == [("Trip.Car.Sped", "unknown key — did you mean \"Speed\"?")]
+        @test ut_messages(ctx) ==
+              [("Trip.Car.Sped", "unknown key — did you mean \"Speed\"?")]
     end
 end
 
@@ -111,7 +113,8 @@ end
         PS.register_unavailable!(:ut_drive, "Plane")
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0, "Plane" => Dict{String,Any}()))
         @test ut_messages(ctx) ==
-              [("Trip.Plane", "ut drive \"Plane\" requires a license that is not available")]
+              [("Trip.Plane",
+                "ut drive \"Plane\" requires a license that is not available")]
     end
 end
 
@@ -158,11 +161,11 @@ end
         @test s["required"] == ["Distance"]
         # an empty sub-section (null) means the model's defaults
         @test s["properties"]["Car"] == merge(PS.json_schema(UTCar),
-                                              Dict("type" => ["object", "null"]))
+                    Dict("type" => ["object", "null"]))
         @test s["properties"]["Boat"] == merge(PS.json_schema(UTBoat),
-                                               Dict("type" => ["object", "null"]))
+                    Dict("type" => ["object", "null"]))
         @test s["oneOf"] == Any[Dict{String,Any}("required" => ["Boat"]),
-                                Dict{String,Any}("required" => ["Car"])]
+                  Dict{String,Any}("required" => ["Car"])]
         @test !haskey(s["properties"], "")
         rows = PS.parameter_rows(UTTrip)
         @test rows[2].key == "<ut drive>" && rows[2].type == "one of: Boat, Car"

@@ -13,16 +13,18 @@ end
 
 ut_bm_blocks(raw) = first(ut_bm(Dict{String,ID.BlockParams}, raw))
 
-const UT_BM_BLOCKS = ut_bm_blocks(Dict{String,Any}("left" => Dict{String,Any}("Block ID" => 1,
-                                                                              "Density" => 2.0,
-                                                                              "Horizon" => 0.5,
-                                                                              "Angle X" => 30.0),
-                                                   "right" => Dict{String,Any}("Block ID" => 3,
-                                                                               "Density" => 4.0,
-                                                                               "Horizon" => 0.7,
-                                                                               "Angle X" => 10.0,
-                                                                               "Angle Y" => 20.0,
-                                                                               "Angle Z" => 0.0)))
+const UT_BM_BLOCKS = ut_bm_blocks(Dict{String,Any}("left" =>
+                                                       Dict{String,Any}("Block ID" => 1,
+                                                                        "Density" => 2.0,
+                                                                        "Horizon" => 0.5,
+                                                                        "Angle X" => 30.0),
+                                                   "right" =>
+                                                       Dict{String,Any}("Block ID" => 3,
+                                                                        "Density" => 4.0,
+                                                                        "Horizon" => 0.7,
+                                                                        "Angle X" => 10.0,
+                                                                        "Angle Y" => 20.0,
+                                                                        "Angle Z" => 0.0)))
 
 @testset "block by id" begin
     name, block = ID.block_by_id(UT_BM_BLOCKS, 3)
@@ -35,8 +37,8 @@ end
     @test_throws PeriLab.PeriLabError ID.block_angles(ID.block_by_id(UT_BM_BLOCKS, 1)..., 3)
     @test ID.block_angles(ID.block_by_id(UT_BM_BLOCKS, 3)..., 3) == [10.0, 20.0, 0.0]
     no_angles = ut_bm_blocks(Dict{String,Any}("b" => Dict{String,Any}("Block ID" => 1,
-                                                                      "Density" => 1.0,
-                                                                      "Horizon" => 1.0)))
+                                                               "Density" => 1.0,
+                                                               "Horizon" => 1.0)))
     @test ID.block_angles(ID.block_by_id(no_angles, 1)..., 3) === nothing
 end
 
@@ -64,8 +66,9 @@ end
     g, ctx = ut_bm(ID.GcodeParams, gcode(Dict{Any,Any}("top" => "z > 1")))
     @test ctx.errors[1].path == "X.Blocks.top"
     @test ctx.errors[1].message == "expected a block id (integer) as key"
-    g, _ = ut_bm(ID.GcodeParams, Dict{String,Any}("Sampling" => 1.0, "Width" => 1.0,
-                                                  "Height" => 1.0))
+    g, _ = ut_bm(ID.GcodeParams,
+                 Dict{String,Any}("Sampling" => 1.0, "Width" => 1.0,
+                                  "Height" => 1.0))
     @test ID.gcode_block_ids(g) === nothing
 end
 
@@ -82,7 +85,8 @@ end
     @test ctx.errors[1].message ==
           "\"Rectangular_Plane\" bond filter requires: Lower Left Corner X, Lower Left Corner Y, Bottom Unit Vector X, Bottom Unit Vector Y, Bottom Length, Side Length"
     _, ctx = ut_bm(ID.BondFilterParams,
-                   Dict{String,Any}("Type" => "My_Filter", "Normal X" => 0.0, "Normal Y" => 1.0))
+                   Dict{String,Any}("Type" => "My_Filter", "Normal X" => 0.0,
+                                    "Normal Y" => 1.0))
     @test ctx.errors[1].path == "X.Type"
     @test ctx.errors[1].message ==
           "bond filter \"My_Filter\" not found; available: Disk, Rectangular_Plane"
@@ -111,4 +115,3 @@ end
         delete!(ID.BOND_FILTERS, "Test_Filter")
     end
 end
-

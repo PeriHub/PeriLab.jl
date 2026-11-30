@@ -54,7 +54,8 @@ function ut_author_model(youngs_modulus)
 end
 
 @testset "runtime-loaded module registers in __init__" begin
-    @test PS.lookup_model(:ut_author, "UT Linear Elastic") === UTAuthorMaterial.UTLinearElastic
+    @test PS.lookup_model(:ut_author, "UT Linear Elastic") ===
+          UTAuthorMaterial.UTLinearElastic
 end
 
 @testset "constant parameters: derive, type stability, no allocations" begin
@@ -111,18 +112,20 @@ end
 # Licensed modules are loaded by `Base.include` from inside a running function;
 # their generated methods are newer than the caller's world.
 function ut_load_and_parse_in_one_function()
-    Base.include_string(@__MODULE__, """
-                        module UTWorldAgeMaterial
-                        using PeriLab.ParameterSpec: @params, register_model!
-                        @params struct UTWorldAge
-                            stiffness::Dependent = req("Stiffness"; min = 0)
-                        end
-                        __init__() = register_model!(:ut_world_age, "UT World Age", UTWorldAge)
-                        end
-                        """, "UTWorldAgeMaterial.jl")
+    Base.include_string(@__MODULE__,
+                        """
+           module UTWorldAgeMaterial
+           using PeriLab.ParameterSpec: @params, register_model!
+           @params struct UTWorldAge
+               stiffness::Dependent = req("Stiffness"; min = 0)
+           end
+           __init__() = register_model!(:ut_world_age, "UT World Age", UTWorldAge)
+           end
+           """, "UTWorldAgeMaterial.jl")
     ctx = PS.ParseContext()
     m = PS.parse_model(:ut_world_age,
-                       Dict{String,Any}("Material Model" => "UT World Age", "Stiffness" => 3.0),
+                       Dict{String,Any}("Material Model" => "UT World Age",
+                                        "Stiffness" => 3.0),
                        "M", ctx; name_key = "Material Model")
     PS.bind_dependents!(m, name -> nothing, "M", ctx)
     section = PS.parse_section(typeof(m), Dict{String,Any}("Stiffness" => 4.0), "S", ctx)

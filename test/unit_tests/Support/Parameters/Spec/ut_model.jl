@@ -37,7 +37,8 @@ end
     @test PS.lookup_model(:ut_material, "nope") === nothing
     @test PS.lookup_model(:no_such_category, "UT Elastic") === nothing
     @test PS.lookup_model(:ut_material, "UT Licensed") isa PS.UnavailableModel
-    @test PS.registered_names(:ut_material) == ["UT Conflicting", "UT Elastic", "UT Plastic"]
+    @test PS.registered_names(:ut_material) ==
+          ["UT Conflicting", "UT Elastic", "UT Plastic"]
     PS.register_model!(:ut_material, "UT Elastic", UTElastic)      # same type again: fine
     e = try
         PS.register_model!(:ut_material, "UT Elastic", UTPlastic)
@@ -85,19 +86,20 @@ end
     @test m === nothing
     msgs = Dict(e.path => e.message for e in ctx.errors)
     @test msgs["$UT_PATH.\"Yield Stress\""] == "missing (required by UT Plastic)"
-    @test msgs["$UT_PATH.\"Yeild Stress\""] == "unknown key — did you mean \"Yield Stress\"?"
+    @test msgs["$UT_PATH.\"Yeild Stress\""] ==
+          "unknown key — did you mean \"Yield Stress\"?"
     @test length(ctx.errors) == 2
 end
 
 @testset "model name errors" begin
     name_path = "$UT_PATH.\"Material Model\""
     cases = [("UT Elastc", "model \"UT Elastc\" not found — did you mean \"UT Elastic\"?"),
-             ("Completely Different",
-              "model \"Completely Different\" not found; it may require a licensed module, or its module does not register its parameters"),
-             ("UT Licensed",
-              "model \"UT Licensed\" requires a license that is not available"),
-             ("UT Elastic + ", "empty model name in \"UT Elastic + \""),
-             (42, "expected a model name, got 42")]
+        ("Completely Different",
+         "model \"Completely Different\" not found; it may require a licensed module, or its module does not register its parameters"),
+        ("UT Licensed",
+         "model \"UT Licensed\" requires a license that is not available"),
+        ("UT Elastic + ", "empty model name in \"UT Elastic + \""),
+        (42, "expected a model name, got 42")]
     for (name, expected) in cases
         m, ctx = ut_parse(Dict{String,Any}(UT_KEY => name, "Young's Modulus" => 1.0,
                                            "Poisson's Ratio" => 0.3))
@@ -122,7 +124,8 @@ end
 
 PS.@params struct UTBase
     symmetry::Union{Nothing,String} = opt("Symmetry"; default = nothing)
-    youngs_modulus::Union{Nothing,Float64} = opt("Young's Modulus"; default = nothing, min = 0)
+    youngs_modulus::Union{Nothing,Float64} = opt("Young's Modulus"; default = nothing,
+                                                 min = 0)
 end
 
 PS.@params struct UTEmpty
@@ -162,7 +165,8 @@ end
 end
 
 @testset "base part is read from the same block" begin
-    m, ctx = ut_parse_based(Dict{String,Any}(UT_KEY => "UT Empty", "Symmetry" => "isotropic",
+    m, ctx = ut_parse_based(Dict{String,Any}(UT_KEY => "UT Empty",
+                                             "Symmetry" => "isotropic",
                                              "Young's Modulus" => 210.0))
     @test isempty(ctx.errors)
     @test m isa PS.WithBase{UTBase,UTEmpty}
@@ -176,13 +180,16 @@ end
 end
 
 @testset "base keys: errors, unknown keys and conflicts" begin
-    m, ctx = ut_parse_based(Dict{String,Any}(UT_KEY => "UT Empty", "Young's Modulus" => -1.0,
+    m, ctx = ut_parse_based(Dict{String,Any}(UT_KEY => "UT Empty",
+                                             "Young's Modulus" => -1.0,
                                              "Youngs Modulus" => 1.0))
     @test m === nothing
     msgs = Dict(e.path => e.message for e in ctx.errors)
     @test msgs["$UT_PATH.\"Young's Modulus\""] == "-1.0 is below minimum 0"
-    @test msgs["$UT_PATH.\"Youngs Modulus\""] == "unknown key — did you mean \"Young's Modulus\"?"
-    m, ctx = ut_parse_based(Dict{String,Any}(UT_KEY => "UT Base Conflict", "Symmetry" => 1.0))
+    @test msgs["$UT_PATH.\"Youngs Modulus\""] ==
+          "unknown key — did you mean \"Young's Modulus\"?"
+    m, ctx = ut_parse_based(Dict{String,Any}(UT_KEY => "UT Base Conflict",
+                                             "Symmetry" => 1.0))
     @test m === nothing
     @test ctx.errors[1].message ==
           "declared as Union{Nothing, String} by \"base parameters\" but as Float64 by \"UT Base Conflict\"; models combined with + must agree"

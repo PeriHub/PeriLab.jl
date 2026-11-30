@@ -8,17 +8,22 @@ const ID = PeriLab.InputDeck
 
 function ut_deck()
     return Dict{String,Any}("Discretization" => Dict{String,Any}("Type" => "Text File",
-                                                                 "Input Mesh File" => "m.txt"),
-                            "Blocks" => Dict{String,Any}("block_1" => Dict{String,Any}("Block ID" => 1,
-                                                                                       "Density" => 1.0,
-                                                                                       "Horizon" => 1.0,
-                                                                                       "Material Model" => "Mat")),
-                            "Models" => Dict{String,Any}("Material Models" => Dict{String,Any}("Mat" => Dict{String,Any}("Material Model" => "PD Solid Elastic",
-                                                                                                                         "Bulk Modulus" => 1.0,
-                                                                                                                         "Shear Modulus" => 1.0))),
+                                             "Input Mesh File" => "m.txt"),
+                            "Blocks" => Dict{String,Any}("block_1" =>
+                                                 Dict{String,Any}("Block ID" => 1,
+                                                                  "Density" => 1.0,
+                                                                  "Horizon" => 1.0,
+                                                                  "Material Model" => "Mat")),
+                            "Models" => Dict{String,Any}("Material Models" =>
+                                                 Dict{String,Any}("Mat" =>
+                                                                      Dict{String,Any}("Material Model" => "PD Solid Elastic",
+                                                                                       "Bulk Modulus" =>
+                                                                                           1.0,
+                                                                                       "Shear Modulus" =>
+                                                                                           1.0))),
                             "Solver" => Dict{String,Any}("Initial Time" => 0.0,
-                                                         "Final Time" => 1.0,
-                                                         "Verlet" => Dict{String,Any}()))
+                                             "Final Time" => 1.0,
+                                             "Verlet" => Dict{String,Any}()))
 end
 
 @testset "minimal deck" begin
@@ -62,8 +67,10 @@ end
     @test ctx.errors[1].message == "missing (required for \"Solver\")"
     deck = ut_deck()
     delete!(deck, "Solver")
-    deck["Multistep Solver"] = Dict{String,Any}("Step_1" => Dict{String,Any}("Final Time" => 1.0,
-                                                                             "Verlet" => Dict{String,Any}()))
+    deck["Multistep Solver"] = Dict{String,Any}("Step_1" =>
+                                                    Dict{String,Any}("Final Time" => 1.0,
+                                                                     "Verlet" =>
+                                                                         Dict{String,Any}()))
     input, ctx = ID.read_input(deck)
     @test ctx.errors[1].path == "\"Multistep Solver\".Step_1.\"Step ID\""
     @test ctx.errors[1].message == "missing (required in a multistep solver step)"
@@ -72,8 +79,9 @@ end
 @testset "required groups" begin
     deck = ut_deck()
     deck["Multistep Solver"] = Dict{String,Any}("S" => Dict{String,Any}("Step ID" => 1,
-                                                                        "Final Time" => 1.0,
-                                                                        "Verlet" => Dict{String,Any}()))
+                                                                 "Final Time" => 1.0,
+                                                                 "Verlet" =>
+                                                                     Dict{String,Any}()))
     _, ctx = ID.read_input(deck)
     @test only(ctx.errors).path == ""
     @test only(ctx.errors).message == "give only one of \"Solver\" or \"Multistep Solver\""
@@ -87,7 +95,9 @@ end
     @test isempty(last(ID.read_input(deck)).errors)
     deck = ut_deck()
     deck["Outputs"] = Dict{String,Any}("O" => Dict{String,Any}("Output Filename" => "o",
-                                                               "Output Variables" => Dict{String,Any}("Displacements" => true)))
+                                                        "Output Variables" =>
+                                                            Dict{String,Any}("Displacements" =>
+                                                                                 true)))
     _, ctx = ID.read_input(deck)
     @test only(ctx.errors).path == "Outputs.O"
     @test only(ctx.errors).message ==
@@ -98,7 +108,8 @@ end
 
 @testset "a text mesh header gives node fields" begin
     mktempdir() do dir
-        write(joinpath(dir, "m.txt"), "# comment\nheader: x y block_id volume Bulk_Modulus\n0 0 1 1 1\n")
+        write(joinpath(dir, "m.txt"),
+              "# comment\nheader: x y block_id volume Bulk_Modulus\n0 0 1 1 1\n")
         deck = ut_deck()
         delete!(deck["Models"]["Material Models"]["Mat"], "Bulk Modulus")
         _, ctx = ID.read_input(deck, dir)
@@ -117,10 +128,12 @@ end
     deck = ut_deck()
     deck["Globals"] = Dict{String,Any}("anything" => 1)
     deck["Strict Validation"] = false
-    deck["Contact"] = Dict{String,Any}("C" => Dict{String,Any}("Type" => "Penalty Contact",
-                                                               "Contact Radius" => 0.1,
-                                                               "Contact Stiffness" => 1.0,
-                                                               "Contact Groups" => Dict{String,Any}()))
+    deck["Contact"] = Dict{String,Any}("C" =>
+                                           Dict{String,Any}("Type" => "Penalty Contact",
+                                                            "Contact Radius" => 0.1,
+                                                            "Contact Stiffness" => 1.0,
+                                                            "Contact Groups" =>
+                                                                Dict{String,Any}()))
     input, ctx = ID.read_input(deck)
     @test isempty(ctx.errors)
     @test input.globals == Dict("anything" => 1)

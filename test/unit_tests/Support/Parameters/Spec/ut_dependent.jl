@@ -20,8 +20,10 @@ header: Temperature Young's_Modulus Poisson's_Ratio
 200.0 150.0 0.31
 """
 
-ut_table(alias) = PS.read_table(ut_write("E_T_$(hash(alias)).txt", UT_E_T), alias, "p",
-                                PS.ParseContext())
+function ut_table(alias)
+    PS.read_table(ut_write("E_T_$(hash(alias)).txt", UT_E_T), alias, "p",
+                  PS.ParseContext())
+end
 
 @testset "Constant" begin
     c = PS.Constant(5.0)
@@ -57,17 +59,17 @@ end
 
 @testset "read_table errors" begin
     cases = [("missing.txt", nothing, "data file"),
-             ("no_header.txt", "0.0 1.0\n1.0 2.0\n", "line 1: expected 'header:"),
-             ("no_column.txt", "header: Temperature Density\n0 1\n1 2\n",
-              "has no column \"Young's_Modulus\""),
-             ("bad_value.txt", "header: Temperature Young's_Modulus\n0 1\n1 abc\n",
-              "line 3: non-numeric value"),
-             ("bad_count.txt", "header: Temperature Young's_Modulus\n0 1\n1\n",
-              "line 3: expected 2 values, got 1"),
-             ("unsorted.txt", "header: Temperature Young's_Modulus\n10 1\n0 2\n",
-              "must be strictly increasing"),
-             ("one_row.txt", "header: Temperature Young's_Modulus\n0 1\n",
-              "at least 2 data rows")]
+        ("no_header.txt", "0.0 1.0\n1.0 2.0\n", "line 1: expected 'header:"),
+        ("no_column.txt", "header: Temperature Density\n0 1\n1 2\n",
+         "has no column \"Young's_Modulus\""),
+        ("bad_value.txt", "header: Temperature Young's_Modulus\n0 1\n1 abc\n",
+         "line 3: non-numeric value"),
+        ("bad_count.txt", "header: Temperature Young's_Modulus\n0 1\n1\n",
+         "line 3: expected 2 values, got 1"),
+        ("unsorted.txt", "header: Temperature Young's_Modulus\n10 1\n0 2\n",
+         "must be strictly increasing"),
+        ("one_row.txt", "header: Temperature Young's_Modulus\n0 1\n",
+         "at least 2 data rows")]
     for (name, content, expected) in cases
         file = content === nothing ? joinpath(UT_TABLE_DIR, name) : ut_write(name, content)
         ctx = PS.ParseContext()

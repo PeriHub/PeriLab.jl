@@ -22,8 +22,10 @@ end
 _category_noun(category::Symbol) = replace(string(category), "_" => " ")
 
 # all names of `category`, available or not
-_one_of_names(category::Symbol) = sort!(collect(keys(get(REGISTRY, category,
-                                                         Dict{String,Any}()))))
+function _one_of_names(category::Symbol)
+    sort!(collect(keys(get(REGISTRY, category,
+                           Dict{String,Any}()))))
+end
 
 "YAML keys read by the `one_of` fields of `T`: the names registered in their categories."
 function one_of_keys(T)
@@ -36,7 +38,8 @@ end
 
 function _select_one_of(fs::FieldSpec, dict::AbstractDict, path::String, ctx::ParseContext)
     noun = _category_noun(fs.category)
-    given = sort!([string(k) for k in keys(dict)
+    given = sort!([string(k)
+                   for k in keys(dict)
                    if lookup_model(fs.category, string(k)) !== nothing])
     if isempty(given)
         return _fail(ctx, path,
@@ -47,7 +50,8 @@ function _select_one_of(fs::FieldSpec, dict::AbstractDict, path::String, ctx::Pa
     name = only(given)
     key_path = join_path(path, name)
     entry = lookup_model(fs.category, name)
-    entry isa UnavailableModel && return _fail(ctx, key_path, "$noun \"$name\" $(entry.reason)")
+    entry isa UnavailableModel &&
+        return _fail(ctx, key_path, "$noun \"$name\" $(entry.reason)")
     raw = first(v for (k, v) in dict if string(k) == name)
     # `Verlet:` without keys is an empty YAML value: the model's defaults
     raw === nothing && (raw = Dict{String,Any}())

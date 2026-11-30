@@ -104,7 +104,7 @@ function read_mesh(input::PeriLabInput, filename::String)
             else
                 volume = tetrahedron_volume(nodes)
                 mesh_df[node_id,
-                :] = [
+                        :] = [
                     center[1],
                     center[2],
                     center[3],

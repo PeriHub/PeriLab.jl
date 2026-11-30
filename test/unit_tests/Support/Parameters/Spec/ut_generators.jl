@@ -76,7 +76,8 @@ end
     @test only(filter(r -> r.key == "Label", rows)).default == "—"
     @test first.(GPS.nested_params(UTGenParams)) == ["Inner", "Named"]
     md = GPS.markdown_table(rows)
-    @test startswith(md, "| YAML key | Type | Required | Default | Range | Quantity | Description |")
+    @test startswith(md,
+                     "| YAML key | Type | Required | Default | Range | Quantity | Description |")
     @test occursin("| Stiffness | number | required |", md)
 end
 

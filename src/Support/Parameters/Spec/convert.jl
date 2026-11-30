@@ -44,7 +44,8 @@ function convert_value(T, raw, path::String, ctx::ParseContext; alias::String = 
     if T === Union{Float64,Vector{Float64}}
         raw isa Real && !(raw isa Bool) && return Float64(raw)
         raw isa AbstractVector && return _convert_vector(Vector{Float64}, raw, path, ctx)
-        return _fail(ctx, path, "expected a number or a list of numbers, got $(_describe(raw))")
+        return _fail(ctx, path,
+                     "expected a number or a list of numbers, got $(_describe(raw))")
     end
     if _is_scalar_union(T)
         return _convert_scalar_union(T, raw, path, ctx)
@@ -73,7 +74,8 @@ function convert_value(T, raw, path::String, ctx::ParseContext; alias::String = 
             table = read_table(joinpath(ctx.directory, raw), alias, path, ctx)
             return table === nothing ? FAILED : table
         end
-        return _fail(ctx, path, "expected a number or a data file path, got $(_describe(raw))")
+        return _fail(ctx, path,
+                     "expected a number or a data file path, got $(_describe(raw))")
     elseif T isa DataType && T <: Enum
         return _convert_enum(T, raw, path, ctx)
     elseif T isa DataType && T <: Vector
@@ -123,7 +125,8 @@ function _convert_enum(::Type{E}, raw, path::String, ctx::ParseContext) where {E
 end
 
 function _convert_vector(::Type{Vector{S}}, raw, path::String, ctx::ParseContext) where {S}
-    raw isa AbstractVector || return _fail(ctx, path, "expected a list, got $(_describe(raw))")
+    raw isa AbstractVector ||
+        return _fail(ctx, path, "expected a list, got $(_describe(raw))")
     out = Vector{S}(undef, length(raw))
     ok = true
     for (i, item) in enumerate(raw)
@@ -199,7 +202,8 @@ function _convert_scalar_union(T, raw, path::String, ctx::ParseContext)
         String in members && return String(raw)
     end
     # fixed order, independent of how Julia orders union members
-    expected = join([_SCALAR_KIND_NAMES[m] for m in (Int64, Float64, String, Bool)
+    expected = join([_SCALAR_KIND_NAMES[m]
+                     for m in (Int64, Float64, String, Bool)
                      if m in members], " or ")
     return _fail(ctx, path, "expected $expected, got $(_describe(raw))")
 end
