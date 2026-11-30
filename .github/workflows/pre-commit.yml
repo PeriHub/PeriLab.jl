@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Runs the hooks of .pre-commit-config.yaml (REUSE, YAML, whitespace, JuliaFormatter) on
+# every push to main and every pull request, on all files.
+name: pre-commit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.12"
+      # the julia-formatter hook runs the JuliaFormatter of the default environment;
+      # keep this version equal to the local one, or both format differently
+      - name: Install JuliaFormatter
+        run: julia -e 'using Pkg; Pkg.add(name = "JuliaFormatter", version = "2.14.8")'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: pre-commit/action@v3.0.1

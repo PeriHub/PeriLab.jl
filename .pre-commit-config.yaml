@@ -17,6 +17,6 @@ repos:
       - id: trailing-whitespace
         exclude: '\.(txt|inp|cmd|msh|license)$'
   - repo: "https://github.com/domluna/JuliaFormatter.jl"
-    rev: "v2.14.12"
+    rev: "v2.14.8" # hook definition only; the formatter itself comes from the default Julia environment (CI: .github/workflows/pre-commit.yml)
     hooks:
       - id: "julia-formatter"
