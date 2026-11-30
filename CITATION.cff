@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+cff-version: 1.2.0
+message: "If you use PeriLab, please cite the paper below."
+title: "PeriLab - Peridynamic Laboratory"
+type: software
+version: 3.0.0
+license: BSD-3-Clause
+repository-code: "https://github.com/PeriHub/PeriLab.jl"
+url: "https://perihub.github.io/PeriLab.jl/"
+authors:
+  - family-names: Willberg
+    given-names: Christian
+    orcid: "https://orcid.org/0000-0003-2433-9183"
+  - family-names: Hesse
+    given-names: Jan-Timo
+    orcid: "https://orcid.org/0000-0002-3006-1520"
+preferred-citation:
+  type: article
+  title: "PeriLab - Peridynamic Laboratory"
+  authors:
+    - family-names: Willberg
+      given-names: Christian
+    - family-names: Hesse
+      given-names: Jan-Timo
+    - family-names: Pernatii
+      given-names: Anna
+  journal: SoftwareX
+  volume: 26
+  year: 2024
+  publisher:
+    name: Elsevier
+  issn: 2352-7110
+  doi: 10.1016/j.softx.2024.101700
