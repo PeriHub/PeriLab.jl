@@ -147,7 +147,15 @@ The solver computes the stiffness matrix of the problem [WillbergC2026](@cite). 
 
 $$\mathbf{u}=\mathbf{K}_{PD}^{-1}\mathbf{F}_{external}$$
 
-The number of steps defines the virtual time step.
+The number of steps defines the virtual time step. With thermal or additive models,
+`Thermal Substeps` runs n explicit thermal (and additive activation) steps of dt / n per static
+solve. Young's modulus tables (e.g. over `Temperature`) are re-evaluated every step and the
+stiffness matrix follows. A step that starts damage fails: the run aborts, or the
+[Fallback](#Fallback) solver continues it.
+
+For residual stresses and sag of additive prints see
+[Thermal Expansion](../models/thermal.md#Thermal-Expansion); boundary conditions of
+`Type: Elastic` model an elastic bed.
 
 ### Matrix Update
 

@@ -29,13 +29,6 @@ mutable struct PD_matrix
     xID::Vector{Int64}
     yID::Vector{Int64}
     sparse_matrix::SparseMatrixCSC{Float64,Int64}
-
-    # Konstruktor 1: Erstellt sparse_matrix aus Daten
-    # function PD_matrix(I::Vector{Int64}, J::Vector{Int64}, V::Vector{Float64},
-    #                    N::Int64)
-    #     sparse_matrix = sparse(I, J, V, N, N)
-    #     new(I, J, sparse_matrix)
-    # end
 end
 
 struct FieldManager
@@ -1008,18 +1001,6 @@ function set_overlap_map(topo)
     data["overlap_map"] = topo
 end
 
-# """
-# 	set_pre_calculation_order(values::Vector{String})
-
-# Sets the order of the pre calculation options globally.
-
-# # Arguments
-# - `values::Vector{String}`: The order of models.
-# """
-# function set_pre_calculation_order(values::Vector{String})
-#     data["pre_calculation_order"] = values
-# end
-
 """
 	set_rank(value::Int64)
 
@@ -1127,10 +1108,6 @@ function get_stiffness_matrix()
     end
     return nothing
 end
-
-# function get_stiffness_matrix_indices()
-#     return data["Stiffness Matrix"].xID, data["Stiffness Matrix"].yID
-# end
 
 """
 	set_rotation(value::Int64)

@@ -83,7 +83,7 @@ Welcome to `PeriLab`, a comprehensive platform for working with peridynamics, de
 
 - ✒️ **Modularization**: The software is designed with a modular architecture that allows users to easily integrate their own material and damage models.
 
-- 🎨 **Formulations**: Bond-based, bond-associated, as well as oridnary and non-ordinary state-based peridynamic formulations can be used with PeriLab.
+- 🎨 **Formulations**: Bond-based, bond-associated, as well as ordinary and non-ordinary state-based peridynamic formulations can be used with PeriLab.
 
 - 🔩 **Material models**: PeriLab supports various material models, such as elastic, plastic, and more, enabling simulation of complex materials and structures.
 
@@ -91,17 +91,21 @@ Welcome to `PeriLab`, a comprehensive platform for working with peridynamics, de
 
 - 👊 **Contact**: [Simulation](https://www.youtube.com/watch?v=qj7xGgmjEdE) of contact between objects is supported with a variety of contact conditions.
 
+- 💧 **Degradation**: Degradation models such as corrosion and thermal decomposition change the material over time.
+
 - 👬 **FEM/PD coupling**: Coupling between Peridynamics and the Finite element method is supported.
 
-- 🔥 **Additive Manufacturing**: PeriLab supports [additive manufacturing](https://www.youtube.com/watch?v=J55n2xWJosA), allowing users to create custom additive models for their simulations.
+- 🔥 **Additive Manufacturing**: PeriLab supports [additive manufacturing](https://www.youtube.com/watch?v=J55n2xWJosA) from G-code or Kuka robot programs, including residual stresses and sag of prints with a static thermo-mechanical solver.
 
-- 🔑 **Solver**: Different solvers like `Verlet`, `Static`, `Newmark` or `Matrix-based`, can be utilized, swiching between those is also supported.
+- 🔑 **Solver**: Different solvers like `Verlet`, `Static`, `Newmark` or `Matrix-based`, can be utilized, switching between those is also supported. A `Fallback` solver takes over steps the main solver cannot compute.
+
+- 🗜️ **Model reduction**: Guyan and (multi-level) Craig-Bampton condensation of linear regions in the matrix-based Verlet solver.
 
 - 🧲 **Multi physics**: PeriLab supports [multimodels](https://www.youtube.com/watch?v=byhz-_RW0Lw) simulations, combining different types of peridynamic physical  and damage models to create a comprehensive simulation environment.
 
 - 🔌 **Subroutine Interfaces**: Subroutines, such as UMAT, VUMAT and HETVAL are usable as material models
 
-- ⚡ **MPI**: PeriLab supports parallel computing using Message Passing Interface (MPI) technology to improve simulation performance on high-performance clusters.
+- ⚡ **MPI and threads**: PeriLab supports parallel computing using Message Passing Interface (MPI) technology and multithreading to improve simulation performance on high-performance clusters.
 
 - 🔁 **Multistep simulations**: PeriLab supports the definition of multiple solver steps, allowing to combine different environmental conditions in a single run.
 
@@ -118,6 +122,10 @@ Welcome to `PeriLab`, a comprehensive platform for working with peridynamics, de
 - ➗ **Bond filter**: The bond filter feature allows users to apply specific conditions to the bonds between particles in a simulation, influencing their behavior and interaction with other particles.
 
 - 🔧 **User specified Input/Output**: PeriLab provides flexible options for users to specify custom input and output files, enabling easy data manipulation and analysis.
+
+- ✅ **Validated input**: Every key of the input deck is declared with type, default and range; the deck is checked before the run and all problems are reported at once. A JSON Schema (`PeriLab --json_schema`) enables editor completion.
+
+- 🌐 **API**: A REST API runs and validates simulations, e.g. for the [PeriHub](https://github.com/PeriHub/PeriHub) web framework.
 
 - 🧪 **Test Pipeline**: The PeriLab Source Code will be tested in a test pipeline to ensure its correctness and performance.
 
@@ -217,11 +225,7 @@ Hit the __Start__ button and wait for the job to finish, the results will be ava
 
 Here are some exciting tasks on our roadmap:
 
-- 💧 **Degradation**: The simulation of degrative materials will be added to PeriLab
-
 - ➕ **More material and damage models**: PeriLab's future development plans include adding more sophisticated material models (e.g., viscoelastic-plastic) and damage models, expanding the software's applicability to a wider range of real-world phenomena.
-
-- ✂️ **Distribution logic**: As part of its ongoing development, PeriLab will continue to incorporate new distribution logic for improved performance and reduced computational resources.
 
 - 🏎️ **Optimizations**: As part of its ongoing development, PeriLab will continue to focus on optimizing the simulation process by incorporating new techniques like parallel optimization algorithms for improved efficiency and reduced computational resources.
 

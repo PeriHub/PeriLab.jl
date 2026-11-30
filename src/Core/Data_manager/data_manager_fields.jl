@@ -358,11 +358,6 @@ function _create_bond_tensor_state(name::String, value::T,
     return create_field!(name, VectorOfVectors(data, ptr), "BondTensorState")
 end
 
-function _create_element_scalar_field(name::String,
-                                      value::T) where {T<:Union{Int64,Float64,Bool}}
-    nElements = _get_field("Number of Element Neighbors")
-    return create_field!(name, [fill(value, n) for n in nElements], "ElementScalarField")
-end
 function _create_element_vector_field(name::String, value::T,
                                       dof::Int64) where {T<:Union{Int64,Float64,Bool}}
     @assert dof > 1

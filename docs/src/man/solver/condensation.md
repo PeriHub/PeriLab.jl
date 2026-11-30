@@ -194,7 +194,10 @@ $$\begin{equation}
 It has $n_r + n$ dof. Boundary conditions and external loads act on the $n_r$ physical
 retained dof; the $n$ modal amplitudes are integrated alongside them. Loads on condensed
 dof would require the projection
-$\mathbf{F}_\eta = \boldsymbol{\Phi}_n^T\mathbf{F}_l$ and are not supported.
+$\mathbf{F}_\eta = \boldsymbol{\Phi}_n^T\mathbf{F}_l$ and are not supported. For boundary
+conditions on nodes inside the reduction blocks, `Retained Node Sets` keeps their dof as physical
+dof of the reduced system; they are no material points, their forces come from the reduced
+matrix only.
 
 $\Omega_l$ must remain linear elastic and undamaged, since $\boldsymbol{\Phi}_c$ and
 $\boldsymbol{\Phi}_n$ are computed once from the initial stiffness. The eigenvalue

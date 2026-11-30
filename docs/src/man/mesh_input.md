@@ -105,3 +105,22 @@ header: global_id
 11
 12
 ```
+
+# Rotational Symmetry
+
+A rotationally symmetric part (e.g. a printed ring) can be computed from one slice. The mesh
+contains only the nodes between 0 and `Sector Angle` about the axis; PeriLab adds the rotated
+images of the slice as ghost nodes, so the slice behaves like the whole part. 2π / `Sector Angle`
+must be an integer.
+
+```yaml
+Discretization:
+  Type: "Text File"
+  Input Mesh File: "slice.txt"
+  Rotational Symmetry:
+    Axis: "z"
+    Sector Angle: 0.1963495   # 2π / 32
+```
+
+Supported are 3D thermal models, correspondence materials and the static additive
+thermo-mechanics, serial only, without damage, contact or FEM.

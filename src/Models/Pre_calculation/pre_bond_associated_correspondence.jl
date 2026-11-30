@@ -141,32 +141,6 @@ accuracy_order::Int64 - needs a number of bonds which are linear independent
 
 """
 
-function calculate_Q_old(accuracy_order::Int64,
-                         dof::Int64,
-                         bond_geometry::AbstractVector{Float64},
-                         horizon::Union{Int64,Float64})
-    Q = ones(Float64, qdim(accuracy_order, dof))  # Initialize Q with ones
-    counter = 0
-    p = zeros(Int64, dof)
-    for this_order in 1:accuracy_order
-        for p[1] in this_order:-1:0
-            if dof == 3
-                for p[2] in (this_order - p[1]):-1:0
-                    p[3] = this_order - p[1] - p[2]
-                    # Calculate the product for Q[counter]
-                    counter += 1
-                    Q[counter] = prod((bond_geometry ./ horizon) .^ p)
-                end
-            else
-                p[2] = this_order - p[1]
-                counter += 1
-                Q[counter] = prod((bond_geometry ./ horizon) .^ p)
-            end
-        end
-    end
-    return Q
-end
-
 function calculate_Q(accuracy_order::Int64,
                      dof::Int64,
                      bond_geometry::AbstractVector{Float64},

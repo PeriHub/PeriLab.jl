@@ -268,44 +268,6 @@ function compute_bond_strain(nodes,
     end
 end
 
-function update_Green_Langrange_nodal_strain_increment(nodes::Union{SubArray,
-                                                                    Vector{Int64}},
-                                                       dt::Float64,
-                                                       deformation_gradient::SubArray,
-                                                       deformation_gradient_dot::SubArray,
-                                                       strain_increment::SubArray)
-    for iID in nodes
-        @views strain_increment[iID, :,
-                                :] = update_Green_Langrange_strain(dt,
-                                                                   deformation_gradient[iID,
-                                                                                        :,
-                                                                                        :],
-                                                                   deformation_gradient_dot[iID,
-                                                                                            :,
-                                                                                            :],
-                                                                   strain_increment[iID,
-                                                                                    :,
-                                                                                    :])
-    end
-end
-
-function update_Green_Langrange_bond_strain_increment(nodes::AbstractVector{Int64},
-                                                      nlist::Union{BondScalarState{Int64},
-                                                                   SubArray},
-                                                      dt::Float64,
-                                                      deformation_gradient::SubArray,
-                                                      deformation_gradient_dot::SubArray,
-                                                      strain_increment::SubArray)
-    for iID in nodes
-        for jID in nlist[iID]
-            update_Green_Langrange_strain(dt,
-                                          deformation_gradient[iID][jID, :, :],
-                                          deformation_gradient_dot[iID][jID, :, :],
-                                          strain_increment[iID][jID, :, :])
-        end
-    end
-end
-
 function update_Green_Langrange_strain(dt::Float64,
                                        deformation_gradient::Matrix{Float64},
                                        deformation_gradient_dot::Matrix{Float64},

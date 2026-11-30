@@ -17,6 +17,14 @@ Markdown.parse(PeriLab.parameter_table("Thermal Expansion"))
 !!! info "Thermal expansion"
     PeriLab supports currently only isotropic thermal expansion.
 
+With `Linear Static Matrix Based` and a `Solidification Temperature` (Tg), every node carries its
+stress over the steps, $\boldsymbol{\sigma}_{n+1} = \boldsymbol{\sigma}_n + \mathbf{C}(\Delta\boldsymbol{\varepsilon} - \Delta\boldsymbol{\varepsilon}_{th})$.
+Freshly printed nodes start stress-free in the shape they are printed into, so residual stresses
+and sag of additive prints build up layer by layer. With `Melt Viscosity`, `Melt Temperature` and
+`Viscosity at Solidification` the material above Tg is a viscous melt: its stress relaxes
+(Maxwell) with a WLF viscosity (`WLF C1`) between the melt point and Tg. Without them a node is
+reset only when it melts again.
+
 ## Thermal Flow
 
 ```@eval

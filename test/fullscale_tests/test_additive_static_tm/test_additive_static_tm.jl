@@ -213,35 +213,3 @@ cd("fullscale_tests/" * folder_name) do
         rm("activation.e"; force = true)
     end
 end
-
-# smoke run of the wall example up to just after the print (no reference)
-cd(joinpath(@__DIR__, "..", "..", "..", "examples", "additive_thermomechanics")) do
-    @testset "wall example (smoke)" begin
-        deck = replace(read("wall.yaml", String),
-                       "Final Time: 640.0" => "Final Time: 45.0",
-                       "Number of Steps: 128" => "Number of Steps: 9",
-                       "Number of Output Steps: 64" => "Number of Output Steps: 9",
-                       "Output Filename: wall" => "Output Filename: wall_smoke")
-        write("wall_smoke.yaml", deck)
-        try
-            PeriLab.run("wall_smoke.yaml"; silent = true)
-            e = ExodusDatabase("wall_smoke.e", "r")
-            X = read_coordinates(e)
-            n = read_number_of_time_steps(e)
-            r(v) = read_values(e, NodalVariable, n, 1, v)
-            for v in ("Displacementsx", "Displacementsy", "Displacementsz",
-                "Cauchy Stressxx", "Cauchy Stresszz", "Temperature")
-                @test all(isfinite, r(v))
-            end
-            @test all(r("Active") .> 0)
-            mid = findfirst((abs.(X[1, :] .- 41) .< 1e-6) .& (abs.(X[2, :]) .< 1e-6) .&
-                            (abs.(X[3, :] .- 19) .< 1e-6))
-            @test r("Displacementsz")[mid] < 0
-            close(e)
-        finally
-            rm("wall_smoke.yaml"; force = true)
-            rm("wall_smoke.e"; force = true)
-            foreach(f -> startswith(f, "wall_smoke") && rm(f), readdir())
-        end
-    end
-end

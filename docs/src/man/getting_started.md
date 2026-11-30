@@ -28,6 +28,19 @@ The output should look like this:
 
 `PeriLab -e` copies the examples into the current directory. The structure of the `yaml` input deck is described in [Input File](input_yaml.md).
 
+Useful options:
+
+| Option | |
+|---|---|
+| `--dry_run` | runs 10 steps and estimates runtime and output size; do this before a large simulation |
+| `--no_strict` | unknown keys in the deck are warnings instead of errors |
+| `--json_schema` | prints the JSON Schema of the input deck (editor completion) |
+| `--version` | version, commit and loaded licensed modules |
+
+Every run ends its log with `[Summary]` lines: status and first error, commit, ranks, nodes,
+time steps, runtime, number of warnings and the output files. NaN or Inf in an output aborts
+the run. The log file is written into the output directory if one is given.
+
 ## Using `PeriLab` with multiple processors (MPI)
 
 In order to run `PeriLab` for large scale problems [MPI](https://juliaparallel.org/MPI.jl/stable/usage/) needs to be installed:

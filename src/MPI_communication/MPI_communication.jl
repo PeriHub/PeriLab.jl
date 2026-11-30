@@ -80,30 +80,6 @@ function send_single_value_from_vector(comm::MPI.Comm,
 end
 
 """
-function synch_overlapnodes(comm::MPI.Comm, topo, vector)
-    currentRank = MPI.Comm_rank(comm)
-    ncores = MPI.Comm_size(comm)
-    overlapCurrentRank = topo[currentRank+1]
-    for icore in 0:ncores-1
-        if icore == currentRank
-            continue
-        end
-        if overlapCurrentRank[icore+1]["Responder"] > 0
-            send_msg = vector[overlapCurrentRank[icore+1]["Responder"]]
-            MPI.Send(send_msg, comm; dest=icore+i, tag=0)
-        end
-        if overlapCurrentRank[icore+1]["Controller"] > 0
-            recv_msg = vector[overlapCurrentRank[icore+1]["Controller"]]
-            MPI.Recv!(recv_msg, comm; source=0, tag=0)
-            vector[overlapCurrentRank[icore+1]["Controller"]]
-        end
-    end
-    return vector
-
-end
-"""
-
-"""
     SynchBuffers{T}
 
 Send and receive buffers of the node and bond synchronisation, one per neighbour rank, and

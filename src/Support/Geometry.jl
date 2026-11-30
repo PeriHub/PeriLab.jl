@@ -157,12 +157,6 @@ function compute_shape_tensors!(shape_tensor::NodeTensorField{Float64},
     end
 end
 
-#function compute_shape_tensor(volume, omega, bond_damage, undeformed_bond)
-#
-#    return (bond_damage .* volume .* omega .* undeformed_bond)' * undeformed_bond
-#
-#end
-
 function compute_shape_tensor!(shape_tensor::NodeTensorField{Float64},
                                volume::AbstractVector{Float64},
                                omega::AbstractVector{Float64},
@@ -254,27 +248,6 @@ function compute_deformation_gradients!(deformation_gradient::NodeTensorField{Fl
             deformation_gradient[iID, i, j] = F[i, j]
         end
     end
-end
-
-function compute_deformation_gradient!(deformation_gradient::AbstractMatrix{Float64},
-                                       bond_damage::AbstractVector{Float64},
-                                       deformed_bond::AbstractVector{<:AbstractVector{Float64}},
-                                       undeformed_bond::AbstractVector{<:AbstractVector{Float64}},
-                                       volume::AbstractVector{Float64},
-                                       omega::AbstractVector{Float64})
-    @inbounds @fastmath for m in axes(deformation_gradient, 1),
-                            n in axes(deformation_gradient, 2)
-        Cmn = zero(eltype(deformation_gradient))
-        @inbounds @fastmath for k in axes(undeformed_bond, 1)
-            Cmn += deformed_bond[k][m] *
-                   undeformed_bond[k][n] *
-                   volume[k] *
-                   omega[k] *
-                   bond_damage[k]
-        end
-        deformation_gradient[m, n] = Cmn
-    end
-    # deformation_gradient .= (bond_damage .* volume .* omega .* deformed_bond)' * undeformed_bond
 end
 
 """

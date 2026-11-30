@@ -184,21 +184,6 @@ function init_solver(options::LinearStaticMatrixParams,
     #end
 end
 
-# function filter_dofs_to_active_nodes(non_BCs::AbstractVector{Int64},
-#                                      active_nodes::AbstractVector{Int64},
-#                                      dof::Int64)
-#     active_set = Set(active_nodes)
-
-#     filtered = Int64[]
-#     for dof_idx in non_BCs
-#         node = div(dof_idx - 1, dof) + 1
-#         if node in active_set
-#             push!(filtered, dof_idx)
-#         end
-#     end
-
-#     return filtered
-# end
 """
     LinearStaticWorkspace
 

@@ -24,7 +24,10 @@ Boundary Conditions:
 ```
 
 - **Type**: `Dirichlet` (default) sets the value in every step, `Neumann` adds it to the field
-  in every step, `Initial` sets it once at the start.
+  in every step, `Initial` sets it once at the start. `Elastic` connects the `Coordinate` of the
+  `Displacements` to the fixed ground by a spring, `Value` is the stiffness per contact area
+  (e.g. N/mm³ for an elastic bed under a print); only `Linear Static Matrix Based`. The output
+  `Elastic Support Traction` is k u, positive when the node is pulled away from the ground.
 - **Variable**: the field, e.g. `Displacements`, `Forces`, `Force Densities` or `Temperature`.
 - **Coordinate**: the component `x`, `y` or `z` of a vector field; not needed for scalar fields
   such as `Temperature`.

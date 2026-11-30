@@ -94,20 +94,6 @@ function get_log_stream(id::Int64)
         return nothing
     end
 end
-# function progress_wrap(f::Function, desc::String)
-#     p = ProgressUnknown(desc=desc, spinner=true, color=:blue)
-#     channel = Channel() do ch
-#         while !isready(ch)
-#             next!(p)
-#         end
-#         finish!(p)
-#         take!(ch)
-#     end
-
-#     f()
-
-#     put!(channel, 1)
-# end
 
 """
     print_table(data::Matrix)

@@ -6,6 +6,7 @@ module CraigBampton_cascade
 using LinearAlgebra
 using SparseArrays
 using TimerOutputs: @timeit
+using ..CraigBampton: nonzero_rows, nonzero_columns, check_symmetry, report_modal_coupling
 export model_reduction_name
 export reduce_matrices
 
@@ -20,71 +21,6 @@ Name of the reduction scheme, used to identify it in the input deck and in log o
 function model_reduction_name()
     return "Craig Bampton Cascade"
 end
-
-"""
-    nonzero_rows(A)
-
-Indices of the rows of a matrix that hold at least one entry.
-
-A condensed degree of freedom whose row is empty carries no stiffness at all — an
-isolated node, or one whose bonds were all cut by a bond filter. Such a row makes `Kcc`
-singular, and the eigenvalue problem cannot separate its rigid body mode from the modes
-being looked for. They are removed before the factorization and the eigenvalue problem,
-and the corresponding entries of the modes stay zero.
-
-# Arguments
-- `A::AbstractMatrix`: The matrix
-# Returns
-- `::Vector{Int64}`: Indices of the non-empty rows
-"""
-function nonzero_rows(A::SparseMatrixCSC)
-    occupied = falses(size(A, 1))
-    rows = rowvals(A)
-    values = nonzeros(A)
-    @inbounds for column in axes(A, 2)
-        for index in nzrange(A, column)
-            if values[index] != 0.0
-                occupied[rows[index]] = true
-            end
-        end
-    end
-    return findall(occupied)
-end
-
-nonzero_rows(A::AbstractMatrix) = findall(!iszero, vec(sum(abs, A; dims = 2)))
-
-"""
-    nonzero_columns(A)
-
-Indices of the columns of a matrix that hold at least one entry.
-
-For `Kcr` these are the retained degrees of freedom with a bond into the condensed
-region — the coupling layer. Every other column is empty, so its recovery mode is zero
-and never has to be solved for. That is the difference between one triangular solve per
-retained degree of freedom and one per coupling degree of freedom, and it also bounds
-where the reduced matrices can fill in: `Krc * B` has entries only in the rows and
-columns of the coupling layer, everything else keeps the sparsity of `Krr`.
-
-# Arguments
-- `A::AbstractMatrix`: The matrix
-# Returns
-- `::Vector{Int64}`: Indices of the non-empty columns
-"""
-function nonzero_columns(A::SparseMatrixCSC)
-    values = nonzeros(A)
-    columns = Int64[]
-    for column in axes(A, 2)
-        for index in nzrange(A, column)
-            if values[index] != 0.0
-                push!(columns, column)
-                break
-            end
-        end
-    end
-    return columns
-end
-
-nonzero_columns(A::AbstractMatrix) = findall(!iszero, vec(sum(abs, A; dims = 1)))
 
 """
     _warn_not_pd(err = nothing)
@@ -134,120 +70,6 @@ function factorize_condensed!(Kcc::StridedMatrix{<:LinearAlgebra.BlasFloat})
         end
     end
     return lu!(Kcc)
-end
-
-"""
-    check_symmetry(K; samples = 2000, tolerance = 1e-8)
-
-Measures how far the stiffness is from symmetric, sampling stored entries.
-
-Craig-Bampton is built on symmetry: the fixed-interface modes use the symmetric solver,
-and the classical derivation drops the stiffness coupling blocks because `Kcc B = Kcr`
-makes them cancel — which needs `Krc = Kcr'`. In peridynamics the stiffness is not
-symmetric in general, two points with different horizons do not contribute equally to
-each other, so the deviation is measured rather than assumed away. The coupling blocks
-are formed explicitly either way; this only reports how much they will carry.
-
-Sampling runs over the stored entries of `K`, not over random index pairs. For a sparse
-matrix a random pair is almost surely a structural zero on both sides, which would make
-any deviation invisible and report perfect symmetry for every input.
-
-# Arguments
-- `K::AbstractMatrix`: The full stiffness matrix
-# Keywords
-- `samples::Int64`: Number of stored entries drawn
-- `tolerance::Float64`: Relative deviation accepted as rounding
-# Returns
-- `::Float64`: The largest relative deviation found
-"""
-function check_symmetry(K::SparseMatrixCSC; samples::Int64 = 2000,
-                        tolerance::Float64 = 1e-8)
-    rows = rowvals(K)
-    values = nonzeros(K)
-    total = length(values)
-    total == 0 && return 0.0
-
-    stride = max(1, total ÷ samples)
-    scale = 0.0
-    deviation = 0.0
-    drawn = 0
-
-    @inbounds for column in axes(K, 2)
-        for index in nzrange(K, column)
-            index % stride == 0 || continue
-            i = rows[index]
-            upper = values[index]
-            lower = K[column, i]
-            scale = max(scale, abs(upper), abs(lower))
-            deviation = max(deviation, abs(upper - lower))
-            drawn += 1
-        end
-    end
-
-    drawn == 0 && return 0.0
-    relative = deviation / max(scale, eps())
-
-    if relative > tolerance
-        @warn "Stiffness matrix is not symmetric (largest relative deviation " *
-              "$(round(relative; sigdigits = 3)) over $drawn sampled entries). The " *
-              "modal coupling blocks are kept, so the reduction stays consistent, but " *
-              "the fixed-interface modes are those of the symmetric part."
-    end
-    return relative
-end
-
-check_symmetry(K::AbstractMatrix; kwargs...) = check_symmetry(sparse(K); kwargs...)
-
-"""
-    report_modal_coupling(K_reduced, M_reduced, nr, n_modes)
-
-Reports the coupling between the retained and the modal part, and warns if it is empty.
-
-A mode that no block couples to stays at rest for the whole simulation. It still carries
-mass and shifts the eigenfrequencies, but never responds, which makes the result worse
-than the static condensation it was meant to improve on — and, characteristically,
-independent of the number of modes.
-
-There are two paths. `Mrcm` drives the modes through the acceleration of the retained
-degrees of freedom and is always present. `Krcm` drives them through the displacement and
-vanishes exactly for a symmetric stiffness, so an empty one is only expected there.
-
-# Arguments
-- `K_reduced::SparseMatrixCSC`, `M_reduced::SparseMatrixCSC`: The reduced matrices
-- `nr::Int64`: Number of retained degrees of freedom
-- `n_modes::Int64`: Number of modes
-# Returns
-- `::Bool`: Whether any coupling holds entries
-"""
-function report_modal_coupling(K_reduced::SparseMatrixCSC, M_reduced::SparseMatrixCSC,
-                               nr::Int64, n_modes::Int64)
-    n_modes == 0 && return true
-
-    modal = (nr + 1):(nr + n_modes)
-    mass_coupling = M_reduced[1:nr, modal]
-    stiffness_coupling = K_reduced[1:nr, modal]
-
-    mass_entries = nnz(mass_coupling)
-    stiffness_entries = nnz(stiffness_coupling)
-
-    if mass_entries == 0 && stiffness_entries == 0
-        @warn "Neither the mass nor the stiffness couples the retained and the modal " *
-              "part. The modes will stay at rest and the reduction behaves worse than " *
-              "a static condensation."
-        return false
-    end
-
-    retained_mass = maximum(abs, nonzeros(M_reduced[1:nr, 1:nr]); init = 0.0)
-    retained_stiffness = maximum(abs, nonzeros(K_reduced[1:nr, 1:nr]); init = 0.0)
-
-    @info "Modal coupling: mass $mass_entries entries, largest " *
-          "$(round(maximum(abs, nonzeros(mass_coupling); init = 0.0); sigdigits = 3)) " *
-          "against $(round(retained_mass; sigdigits = 3)); stiffness " *
-          "$stiffness_entries entries, largest " *
-          "$(round(maximum(abs, nonzeros(stiffness_coupling); init = 0.0); sigdigits = 3)) " *
-          "against $(round(retained_stiffness; sigdigits = 3))"
-
-    return true
 end
 
 """
