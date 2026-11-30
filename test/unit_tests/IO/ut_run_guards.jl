@@ -61,6 +61,24 @@ end
     @test PeriLab.Helpers.NAN_DETECTED[]
 end
 
+@testset "fields with an undefined value (Inf, NaN) are not checked" begin
+    # e.g. HDT Overprint Time = Inf: the node is never overprinted
+    RG_DM.initialize_data()
+    RG_DM.set_num_controller(2)
+    RG_DM.set_dof(2)
+    RG_DM.set_distribution([1, 2])
+    t = RG_DM.create_constant_node_scalar_field("HDT Overprint Time", Float64)
+    RG_DM.create_constant_node_scalar_field("Active", Bool; default_value = true)
+    t[2] = Inf
+    out = Dict("HDT Overprint Time" => Dict("fieldname" => "HDT Overprint Time",
+                    "time" => "Constant", "dof" => 1))
+    @test_throws PeriLab.PeriLabError PeriLab.IO.check_finite_outputs(out, 0.0)
+    RG_DM.allow_nonfinite("HDT Overprint Time")
+    PeriLab.IO.check_finite_outputs(out, 0.0)
+    RG_DM.initialize_data() # a new run checks it again
+    @test !RG_DM.nonfinite_allowed("HDT Overprint Time")
+end
+
 @testset "global force jumps by orders of magnitude" begin
     history = PeriLab.IO.force_history
     empty!(history)

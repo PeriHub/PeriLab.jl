@@ -105,6 +105,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- The NaN/Inf check of the outputs aborted runs whose fields use Inf/NaN as "undefined" (e.g. `HDT Overprint Time` = Inf: never overprinted); such fields are registered with `Data_Manager.allow_nonfinite` and skipped
 - Zero energy stiffness term of correspondence materials used the node instead of the neighbour volume
 - `Linear Static Matrix Based`: stress after the solve ignored the thermal strain
 - `Linear Static Matrix Based`: an updated stiffness matrix was not used (cached factorization)

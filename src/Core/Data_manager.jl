@@ -136,6 +136,7 @@ function initialize_data()
     data["num_controller"] = 0
     data["num_responder"] = 0
     data["rotational_ghosts"] = nothing
+    data["nonfinite_fields"] = Set{String}()
     data["num_elements"] = 0
     data["nnsets"] = 0
     data["dof"] = 0
@@ -988,6 +989,18 @@ rotational_ghosts() = data["rotational_ghosts"]
 
 "True if the model is a slice with rotational symmetry (rotated ghost nodes)."
 has_rotational_symmetry() = data["rotational_ghosts"] !== nothing
+
+"""
+    allow_nonfinite(name)
+
+The field `name` uses NaN or Inf as a value of its own ("undefined", e.g. `HDT Overprint
+Time` = Inf for a node that is never overprinted); the check of the outputs for NaN/Inf
+skips it.
+"""
+allow_nonfinite(name::String) = push!(data["nonfinite_fields"], name)
+
+"True if the field `name` may hold NaN or Inf (see [`allow_nonfinite`](@ref))."
+nonfinite_allowed(name::String) = name in data["nonfinite_fields"]
 
 """
 	set_overlap_map(topo)

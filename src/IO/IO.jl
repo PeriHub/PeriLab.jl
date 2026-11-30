@@ -1086,13 +1086,15 @@ end
     check_finite_outputs(nodal_outputs::Dict, time::Float64)
 
 Aborts if a nodal output has NaN or Inf at an active node (inactive nodes may hold NaN as
-"undefined", e.g. Crystallinity before printing). Covers every field written, in every
-solver.
+"undefined", e.g. Crystallinity before printing; fields registered with
+`Data_Manager.allow_nonfinite` use NaN/Inf as a value of their own). Covers every field
+written, in every solver.
 """
 function check_finite_outputs(nodal_outputs::Dict, time::Float64)
     nnodes = Data_Manager.get_nnodes()
     active = Data_Manager.has_key("Active") ? Data_Manager.get_field("Active") : nothing
     for (varname, out) in nodal_outputs
+        Data_Manager.nonfinite_allowed(out["fieldname"]) && continue
         field = Data_Manager.get_field(out["fieldname"], out["time"])
         column = haskey(out, "dof") ? view(field, :, out["dof"]) :
                  view(field, :, out["i_dof"], out["j_dof"])
