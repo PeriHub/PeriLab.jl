@@ -4,25 +4,19 @@
 
 repos:
   - repo: https://github.com/fsfe/reuse-tool
-    rev: v2.1.0
+    rev: v6.3.0
     hooks:
       - id: reuse
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.6.0
+    rev: v6.0.0
     hooks:
       - id: check-yaml
       - id: end-of-file-fixer
+        # meshes, node sets, reference data and .license files are data, not text to tidy
+        exclude: '\.(txt|inp|cmd|msh|license)$'
       - id: trailing-whitespace
+        exclude: '\.(txt|inp|cmd|msh|license)$'
   - repo: "https://github.com/domluna/JuliaFormatter.jl"
-    rev: "v2.3.0"
+    rev: "v2.14.12"
     hooks:
       - id: "julia-formatter"
-  #- repo: local
-  #hooks:
-  # - id: runtests_julia
-  #   name: "runtests_julia"
-  #   entry: pre_commit_hooks/runtests.sh
-  #   files: '\.(jl|JL)$'
-  #   verbose: true
-  #   language: "script"
-  #   description: "Runs julia tests"

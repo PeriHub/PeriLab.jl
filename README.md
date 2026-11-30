@@ -37,7 +37,7 @@ SPDX-License-Identifier: BSD-3-Clause
 [docker-url]: https://hub.docker.com/r/perihub/perilab
 
 [license-img]: https://img.shields.io/badge/License-BSD-blue.svg
-[license-url]: https://github.com/PeriHub/PeriLab.jl/LICENSE
+[license-url]: https://github.com/PeriHub/PeriLab.jl/blob/main/LICENSE.md
 
 [youtube-img]: https://img.shields.io/youtube/channel/subscribers/UCeky7HtUGlOJ2OKknvl6YnQ
 [youtube-url]: https://www.youtube.com/@PeriHub
@@ -72,6 +72,7 @@ Welcome to `PeriLab`, a comprehensive platform for working with peridynamics, de
 - [Contributing](#contributing)
    - [Development](#development)
 - [Questions](#questions)
+- [Licensing](#licensing)
 - [How to cite](#how-to-cite)
 - [Acknowledgments](#acknowledgments)
    - [Partners](#partners)
@@ -257,6 +258,19 @@ PeriLab examples/DCB/DCBmodel.yaml
 ## Questions
 For any questions or inquiries about PeriLab.jl, feel free to reach out to the authors via E-mail or open a [discussion](https://github.com/PeriHub/PeriLab.jl/discussions).
 
+
+## Licensing
+
+PeriLab is licensed under the [BSD-3-Clause license](LICENSE.md): it can be used, modified and
+redistributed, also commercially, as long as the copyright notice is kept.
+
+Some models (e.g. for additive manufacturing) are distributed as licensed modules through the
+PeriHub license server; they are not part of this repository and require a license key. For
+commercial licenses and licensed modules contact jan-timo.hesse@dlr.de.
+
+Images in the documentation and the logos are licensed under CC-BY-NC-ND-3.0-DE (see the
+`.license` files); the DLR logo is a trademark of DLR. Third-party
+dependencies and bundled binaries keep their own licenses (e.g. Gmsh under the GPL).
 
 ## How to cite
 To cite PeriLab in your publications please use the following [paper](https://doi.org/10.1016/j.softx.2024.101700).

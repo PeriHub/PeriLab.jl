@@ -49,7 +49,7 @@ All notable changes to this project will be documented in this file.
 
 **Mesh, output, parallel**
 
-- Kuka robot program import; `Nodes Across Width` / `Nodes Across Height` for G-code strands
+- Kuka robot program import (licensed module); `Nodes Across Width` / `Nodes Across Height` for G-code strands
 - Exodus `Compression: true` (netCDF-4, zlib)
 - `Distribution Type`: coordinate based MPI distribution (default)
 - Contact under MPI and with correspondence materials

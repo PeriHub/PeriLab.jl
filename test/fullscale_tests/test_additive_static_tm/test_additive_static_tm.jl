@@ -141,51 +141,43 @@ cd("fullscale_tests/" * folder_name) do
         @test uend[4] ≈ uend[16] rtol = 5e-3 # the per-step reset gave a factor 2
     end
     @testset "elastic bed" begin
-        open("block_6.txt", "w") do f
-            println(f, "header: x y z block_id volume")
-            for x in 0.5:1.0:5.5, y in 0.5:1.0:5.5, z in 0.5:1.0:5.5
-                println(f, x, " ", y, " ", z, " 1 1.0")
-            end
-        end
-        spring(c, k) = "    bed_$c:\n      Variable: Displacements\n      Node Set: bed\n" *
-                       "      Coordinate: $c\n      Type: Elastic\n      Value: $k\n"
-        clamp(c) = "    bed_$c:\n      Variable: Displacements\n      Node Set: bed\n" *
-                   "      Coordinate: $c\n      Type: Dirichlet\n      Value: 0.0\n"
+        template = read("elastic_bed.yaml", String)
+        @assert occursin("    # BED\n", template) &&
+                occursin("        # OUTEXTRA\n", template)
+        bc(c, type,
+           value) = "    bed_$c:\n      Variable: Displacements\n      Node Set: bed\n" *
+                    "      Coordinate: $c\n      Type: $type\n      Value: $value\n"
+        bed(type, kxy, kz) = bc("x", type, kxy) * bc("y", type, kxy) * bc("z", type, kz)
+        traction_output = "        Elastic Support Traction: true\n"
         function run_bed(name, bed; traction = false)
-            deck = replace(read("elastic_bed.yaml", String), "BED\n" => bed, "NAME" => name,
-                           "OUTEXTRA\n" =>
-                               traction ?
-                               "        Elastic Support Traction: true\n" : "")
-            write(name * "_run.yaml", deck)
-            PeriLab.run(name * "_run.yaml"; silent = true)
-            e = ExodusDatabase(name * ".e", "r")
-            X = read_coordinates(e)
-            n = read_number_of_time_steps(e)
-            uz = read_values(e, NodalVariable, n, 1, "Displacementsz")
-            tz = traction ?
-                 read_values(e, NodalVariable, n, 1, "Elastic Support Tractionz") :
-                 nothing
-            close(e)
-            return X, uz, tz
+            write(name * ".yaml",
+                  replace(template, "    # BED\n" => bed, "NAME" => name,
+                          "        # OUTEXTRA\n" => traction ? traction_output : ""))
+            PeriLab.run(name * ".yaml"; silent = true)
+            return frame(name * ".e")
         end
-        k = 100.0
-        X, uz, tz = run_bed("bed_elastic",
-                            spring("x", 10.0) * spring("y", 10.0) *
-                            spring("z", k); traction = true)
-        bottom = X[3, :] .< 1.0
-        # the springs carry the weight: Σ k A u = ρ g V, A = 1 per bottom node
-        @test sum(uz[bottom]) / count(bottom) ≈ -6.0 / k rtol = 1e-8
-        @test sum(tz[bottom]) ≈ -216.0 rtol = 1e-8 # traction k u, area 1: the weight
-        @test all(iszero, tz[.!bottom])
-        # a very stiff bed is the clamped bottom row
-        _, uz_stiff, _ = run_bed("bed_stiff",
-                                 spring("x", 1e9) * spring("y", 1e9) *
-                                 spring("z", 1e9))
-        _, uz_clamp, _ = run_bed("bed_clamped", clamp("x") * clamp("y") * clamp("z"))
-        top = X[3, :] .> 5.0
-        @test uz_stiff[top] ≈ uz_clamp[top] rtol = 1e-4
-        for f in readdir()
-            (startswith(f, "bed_") || f == "block_6.txt") && rm(f)
+        mktempdir() do dir
+            cd(dir) do
+                open("block_6.txt", "w") do f
+                    println(f, "header: x y z block_id volume")
+                    for x in 0.5:1.0:5.5, y in 0.5:1.0:5.5, z in 0.5:1.0:5.5
+                        println(f, x, " ", y, " ", z, " 1 1.0")
+                    end
+                end
+                k = 100.0
+                X, v = run_bed("bed_elastic", bed("Elastic", 10.0, k); traction = true)
+                uz, tz = v["Displacementsz"], v["Elastic Support Tractionz"]
+                bottom = X[3, :] .< 1.0
+                # the springs carry the weight: Σ k A u = ρ g V, A = 1 per bottom node
+                @test sum(uz[bottom]) / count(bottom) ≈ -6.0 / k rtol=1e-8
+                @test sum(tz[bottom]) ≈ -216.0 rtol=1e-8 # traction k u, area 1: the weight
+                @test all(iszero, tz[.!bottom])
+                # a very stiff bed is the clamped bottom row
+                _, v_stiff = run_bed("bed_stiff", bed("Elastic", 1e9, 1e9))
+                _, v_clamped = run_bed("bed_clamped", bed("Dirichlet", 0.0, 0.0))
+                top = X[3, :] .> 5.0
+                @test v_stiff["Displacementsz"][top] ≈ v_clamped["Displacementsz"][top] rtol=1e-4
+            end
         end
     end
     @testset "activation on a shrunk substrate" begin

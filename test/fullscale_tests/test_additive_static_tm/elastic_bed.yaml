@@ -4,7 +4,8 @@
 
 # A block (6 x 6 x 6 nodes, spacing 1) under its weight on an elastic bed (springs per
 # contact area on the bottom row): the bed carries the weight, mean settlement = ρ g H / k.
-# BED is replaced by the test (Elastic springs or a clamped bottom row).
+# The comments BED and OUTEXTRA are replaced by the test (Elastic springs or a clamped
+# bottom row; the traction output).
 PeriLab:
   Discretization:
     Type: Text File
@@ -34,6 +35,7 @@ PeriLab:
       Coordinate: z
       Type: Dirichlet
       Value: -1.0
+    # BED
   Outputs:
     out:
       Output Filename: NAME
@@ -41,6 +43,7 @@ PeriLab:
       Number of Output Steps: 1
       Output Variables:
         Displacements: true
+        # OUTEXTRA
   Solver:
     Material Models: true
     Initial Time: 0.0
