@@ -39,6 +39,8 @@ jobs:
         # 1.12: the minimum in Project.toml; 1.13: the current release used for development
         julia-version: ["1.12", "1.13"]
         os: [ubuntu-latest]
+        # parts of test/runtests.jl, run in parallel (PERILAB_TEST_GROUP)
+        group: [unit, fullscale_a, fullscale_b]
 
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
@@ -56,11 +58,12 @@ jobs:
         env:
           LICENSE_KEY: ${{ secrets.LICENSE_KEY }}
           CONTENT_SIGNING_SECRET: ${{ secrets.CONTENT_SIGNING_SECRET }}
+          PERILAB_TEST_GROUP: ${{ matrix.group }}
       - name: Archive Test Results
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: artifact-${{matrix.julia-version}}
+          name: artifact-${{matrix.julia-version}}-${{matrix.group}}
           path: test/fullscale_tests/
           if-no-files-found: error
           retention-days: 30

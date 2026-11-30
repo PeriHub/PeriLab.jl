@@ -2,21 +2,17 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-# Matrix Backend CPU (PD_Matrix, licensed matrix elements) on 1–3 ranks against the
-# SparseArrays reference of test_model_reduction_Verlet_matrix.
+# Matrix Backend CPU (PD_Matrix, licensed matrix elements) against the SparseArrays
+# reference of test_model_reduction_Verlet_matrix; the runs on 2 and 3 ranks are in
+# test_MPI_batch.jl (one mpiexec per rank count instead of one per deck).
 folder_name = basename(@__FILE__)[1:(end - 3)]
 cd("fullscale_tests/" * folder_name) do
-    for cores in 1:3
-        run_perilab("verlet_full_matrix_cpu", cores, true, folder_name)
-    end
+    run_perilab("verlet_full_matrix_cpu", 1, true, folder_name)
     # blocks with different densities: per-node mass (Reference from the CPU backend)
     run_perilab("two_densities", 1, true, folder_name)
-    run_perilab("two_densities", 2, true, folder_name)
     # DCB crack growth (Critical Energy): the matrix follows the bond damage; Reference from
     # 1 rank (damage up to 1 along the crack)
-    for cores in 1:2
-        run_perilab("dcb_damage", cores, true, folder_name)
-    end
+    run_perilab("dcb_damage", 1, true, folder_name)
     # printing (Simple additive model): status mask, the matrix follows the Active field;
     # inactive nodes keep zero displacement
     PeriLab.run("additive_verlet.yaml"; silent = true)
@@ -29,14 +25,10 @@ cd("fullscale_tests/" * folder_name) do
     end
     close(exo)
     rm("additive_verlet.e")
-    for cores in 1:2
-        run_perilab("additive_verlet", cores, true, folder_name)
-    end
+    run_perilab("additive_verlet", 1, true, folder_name)
     # Linear Static and Newmark with BiCGStab against the LU references
-    for cores in 1:2
-        run_perilab("linear_static_bicgstab", cores, true, folder_name * "_implicit")
-        run_perilab("newmark_bicgstab", cores, true, folder_name * "_implicit")
-    end
+    run_perilab("linear_static_bicgstab", 1, true, folder_name * "_implicit")
+    run_perilab("newmark_bicgstab", 1, true, folder_name * "_implicit")
     # one iteration does not converge: the first step fails (StepFailed, no fallback), the
     # run aborts before any step is written
     @test PeriLab.run("newmark_bicgstab_itmax.yaml"; silent = true) == 1
