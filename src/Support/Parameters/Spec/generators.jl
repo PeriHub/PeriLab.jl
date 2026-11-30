@@ -331,7 +331,7 @@ function nested_params(T)
     return nested
 end
 
-_md_cell(s::AbstractString) = replace(s, "|" => "\\|", "\n" => " ")
+_md_cell(s::AbstractString) = replace(s, "|" => "\\|", "\n" => " ", "\$" => "\\\$")
 
 "Markdown table of `parameter_rows`."
 function markdown_table(rows)
