@@ -46,6 +46,23 @@ Unit tests are tests to check functions. To do that you add a file the the unit_
     In this tests the exeptions should be tested, because full scale tests are not capable of.
 
 
+## Examples
+Every example offered by `PeriLab -e` is listed in `examples/examples.yaml` and run by the test group
+`examples` (`test/examples_tests.jl`) at the level given per deck:
+
+| Level | Test |
+|---|---|
+| `reference` | full run, compared with `Reference/<deck>.e` (tolerances in `compare.cmd`) |
+| `full` | full run, must finish without error |
+| `dry` | `--dry_run` (10 steps), for decks too large to run in CI |
+| `parse` | only validated (all shipped decks are parsed in strict mode by a unit test) |
+
+A known failure is listed under `broken` with its reason and reported as `@test_broken`. To add an
+example, create the folder in `examples/` and add an entry to `examples/examples.yaml`. Keep the
+repository small: write meshes with a `prepare` script (e.g. `mesh.jl`) instead of committing them,
+and add `Reference` results only for small decks (the pre-commit hook rejects files above 3 MB).
+Run the group alone with `PERILAB_TEST_GROUP=examples`.
+
 ## Full scale test
 Full scale models should be used to test features within a complete analyses. A complete model is run and tested against the result file. This can be done for single and multi core simulations.
 

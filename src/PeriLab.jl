@@ -56,6 +56,8 @@ using Dates
 using LibGit2
 using StyledStrings
 import JSON
+import YAML
+import DataStructures
 
 using .Data_Manager
 using .PeriLabExceptions: @abort, PeriLabError
@@ -284,105 +286,77 @@ function (@main)(ARGS)
 end
 
 """
-	get_examples()
+    example_manifest()
 
-Copy the examples folder to the current directory.
+The examples offered by `PeriLab -e`, as listed in `examples/examples.yaml` (name => entry, in
+file order). An entry has a `description`, optionally a `path` (folder relative to the package,
+default `examples/<name>`) and a `prepare` script, see the comments in the file.
+"""
+function example_manifest()
+    file = joinpath(pkgdir(PeriLab), "examples", "examples.yaml")
+    return YAML.load_file(file; dicttype = DataStructures.OrderedDict{String,Any})
+end
+
+function example_dir(name, entry)
+    joinpath(pkgdir(PeriLab), get(entry, "path", joinpath("examples", name)))
+end
+
+# files of an example folder that are not copied for the user
+function skip_example_file(file)
+    file == "Reference" ||
+        occursin(r"\.(cmd|license|log|csv)$|\.e(\.\d+)*$|^test_.*\.jl$", file)
+end
+
+"""
+    copy_example(name, dest = joinpath(pwd(), "examples"))
+
+Copies the example `name` of `example_manifest()` into `dest/name`, without reference results
+and test files, and runs its `prepare` script there (e.g. to write the mesh). Returns the folder.
+"""
+function copy_example(name::String, dest::String = joinpath(pwd(), "examples"))
+    entry = example_manifest()[name]
+    target = mkpath(joinpath(dest, name))
+    source = example_dir(name, entry)
+    for file in readdir(source)
+        skip_example_file(file) && continue
+        cp(joinpath(source, file), joinpath(target, file); force = true)
+    end
+    if haskey(entry, "prepare")
+        Base.run(Cmd(`$(Base.julia_cmd()) --startup-file=no $(entry["prepare"])`;
+                     dir = target))
+    end
+    return target
+end
+
+"""
+    get_examples()
+
+Asks for one of the examples of `example_manifest()` and copies it into `./examples`.
 """
 function get_examples()
-    options = [
-        "Abaqus",
-        "Additive",
-        "Bond_Based_Elastic",
-        "Correspondence_Elastic",
-        "Correspondence_Elastic_Plastic",
-        "DCB",
-        "Dogbone",
-        "FEM_Coupling",
-        "Gmsh",
-        "Hetval",
-        "Multistep",
-        "Newmark",
-        "PD_Solid_Elastic",
-        "Penalty_Contact",
-        "Surface_Correction",
-        "Umat",
-        "Quit"
-    ]
-    description = [
-        "Abaqus INP mesh import of a plate with C3D8R elements",
-        "Additive manufacturing thermal process with layer deposition",
-        "Bond-based PD elastic solid (2D/3D, 4-point bending)",
-        "Correspondence elastic material with prescribed strain/stress BCs",
-        "Correspondence elastoplastic material with damage",
-        "Double cantilever beam fracture (multiple PD models)",
-        "Dogbone tensile specimen with critical energy damage",
-        "FEM-PD coupled simulation (Arlequin method)",
-        "Gmsh .msh import for 2D/3D elastic plates",
-        "Temperature-dependent thermal flux via HETVAL Fortran library",
-        "Multi-step sequential thermo-mechanical analysis",
-        "Newmark time integration for dynamic PD problems",
-        "PD solid elastic model under prescribed strain states",
-        "Penalty-based contact between distinct PD bodies",
-        "Volume-based surface (boundary) correction",
-        "User-defined material via compiled Fortran UMAT/VUMAT",
-        ""
-    ]
-
-    package_dir = dirname(dirname(pathof(PeriLab)))
-    test_dir = joinpath(package_dir, "test", "fullscale_tests")
-    yaml_name = ""
-
+    manifest = example_manifest()
+    names = collect(keys(manifest))
+    width = maximum(length, names) + 2
     while true
-        println("\nWhich example to you like to try?")
-        for (i, opt) in enumerate(options)
-            if description[i] != ""
-                label = i<10 ? rpad("$opt", 35) : rpad("$opt", 34)
-                println("$(i). $label $(description[i])")
-            else
-                println("$(i). $opt")
-            end
+        println("\nWhich example would you like to try?")
+        for (i, name) in enumerate(names)
+            println(lpad(i, 3), ". ", rpad(name, width), manifest[name]["description"])
         end
-
-        print("Your choice [1-$(length(options))]: ")
-        input = readline()
-
-        # Validate input is a number within range
-        if tryparse(Int, input) !== nothing
-            choice = parse(Int, input)
-            if 1 <= choice <= length(options)
-                choice_name = options[choice]
-                println("Selected: ", choice_name)
-                if choice == length(options)  # "Quit" case
-                    break
-                end
-                examples_dir = joinpath(test_dir, "test_" * choice_name)
-                dest_folder = joinpath(pwd(), "examples")
-                if isdir(examples_dir)
-                    if !isdir(dest_folder)
-                        mkdir(dest_folder)
-                    end
-                    if !isdir(joinpath(dest_folder, choice_name))
-                        mkdir(joinpath(dest_folder, choice_name))
-                    end
-                    # copy folder without .cmd and .license files
-                    for file in readdir(examples_dir)
-                        if !endswith(file, r".cmd|.log|.license|.jl|Reference")
-                            cp(joinpath(examples_dir, file),
-                               joinpath(dest_folder, choice_name, file))
-                        end
-                        if endswith(file, ".yaml")
-                            yaml_name = file
-                        end
-                    end
-                    println("Example copied, use 'PeriLab examples/$choice_name/$yaml_name' to run it.")
-                end
-                break  # Exit loop after selection (or remove to repeat)
-            else
-                println("Invalid number. Please try again.")
-            end
-        else
-            println("Please enter a valid number.")
+        println(lpad(length(names) + 1, 3), ". Quit")
+        print("Your choice [1-$(length(names) + 1)]: ")
+        choice = tryparse(Int, readline())
+        if choice === nothing || !(1 <= choice <= length(names) + 1)
+            println("Please enter a number between 1 and $(length(names) + 1).")
+            continue
         end
+        choice == length(names) + 1 && return nothing
+        name = names[choice]
+        target = copy_example(name)
+        decks = filter(endswith(".yaml"), readdir(target))
+        println("Example copied, run it with 'PeriLab ",
+                joinpath(relpath(target), isempty(decks) ? "<deck>.yaml" : first(decks)),
+                "'.")
+        return target
     end
 end
 

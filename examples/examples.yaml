@@ -1,0 +1,170 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Examples offered by `PeriLab -e` (in this order) and run by the tests (test/examples_tests.jl,
+# test group "examples"). Each entry is a folder:
+#   description: one line for the menu
+#   path:        folder relative to the repository; examples/<name> if not given
+#   prepare:     Julia script run in the folder before the decks, e.g. to write the mesh
+#   decks:       deck: CI level
+#                  reference  full run, compared with Reference/<output>.e (tolerances in compare.cmd)
+#                  full       full run, must finish without error
+#                  dry        --dry_run (10 steps), for decks too large to run in CI
+#                  parse      not run, only validated (test/unit_tests/.../ut_golden_decks.jl)
+#   broken:      deck: reason; reported as @test_broken until it is fixed
+#   tested:      true for folders in test/fullscale_tests, which are tested there
+# Keep large files out of the repository: write meshes with a prepare script, and add
+# Reference results only for small decks.
+
+Crack_branching:
+  description: Dynamic crack branching in a pre-cracked glass plate (Ha & Bobaru 2010)
+  prepare: mesh.jl
+  decks:
+    Crack_branching.yaml: dry
+Impact_branching:
+  description: Edge-on impact of a steel projectile on a glass plate, branching cracks
+  prepare: mesh.jl
+  decks:
+    Impact_branching.yaml: dry
+Crack_branching_coupled:
+  description: Crack branching with FEM/PD coupling (Arlequin), load introduced by FEM
+  prepare: mesh.jl
+  decks:
+    Crack_branching_coupled.yaml: dry
+Thermal_shock:
+  description: Thermal shock of a quenched ceramic plate (heat flow, expansion, damage)
+  prepare: mesh.jl
+  decks:
+    Thermal_shock.yaml: dry
+DCB:
+  description: Double cantilever beam fracture
+  decks:
+    DCBmodel.yaml: full
+    DCBmodel_ba.yaml: full
+Dogbone:
+  description: Dogbone tensile specimen, elastic and plastic, dynamic and static
+  decks:
+    Dogbone.yaml: dry
+    Dogbone_plastic.yaml: full
+    Dogbone_plastic_corr.yaml: dry
+    Dogbone_plastic_corr_static.yaml: dry
+  broken:
+    Dogbone_plastic_corr_static.yaml: Static solver does not converge in step 1 (scaled residual 1.1e-5)
+Compact_Tension:
+  description: Compact tension specimen with crack growth
+  decks:
+    CompactTension.yaml: full
+ENFmodel:
+  description: End-notched flexure test, mode II delamination
+  decks:
+    ENFmodel.yaml: dry
+Fragmenting_cylinder:
+  description: Fragmentation of an expanding cylinder
+  decks:
+    Fragmenting_cylinder.yaml: dry
+unified_bond_based:
+  description: Mixed-mode fracture of a double edge notched plate, unified bond-based model
+  decks:
+    Double_notch.yaml: dry
+Undulations:
+  description: Composite laminate with fibre undulations
+  decks:
+    Smetana.yaml: dry
+  broken:
+    Smetana.yaml: "TypeError in setup: expected Matrix{Float64}, got Vector{Float64}"
+Contact:
+  description: Penalty contact between two bodies
+  decks:
+    Contact.yaml: full
+Disk_impact:
+  description: Steel sphere perforating a brittle disk (3D, contact)
+  decks:
+    Disk_impact.yaml: dry
+Additive:
+  description: Additive manufacturing of a tensile bar from G-code, thermal process
+  decks:
+    Zugstab.yaml: dry
+Logo:
+  description: PeriLab lettering, fracture and additive manufacturing
+  decks:
+    PeriLab.yaml: dry
+    PeriLab_additive.yaml: dry
+  broken:
+    PeriLab_additive.yaml: Block with ID 3 of the mesh is not defined in the deck
+FEM_Bar:
+  description: FEM bar, standalone and coupled with peridynamics (Arlequin)
+  decks:
+    FEM_p1_2d.yaml: dry
+    FEM_p1_2d_coupled.yaml: dry
+FEM_plate:
+  description: FEM plate
+  decks:
+    FEM_plate.yaml: full
+Abaqus:
+  description: Abaqus INP mesh import of a plate with C3D8R elements
+  decks:
+    Abaqus.yaml: reference
+RVE:
+  description: Representative volume element imported from Abaqus
+  decks:
+    RVE_abaqus.yaml: parse # the dry run alone takes ~6 min (88k nodes)
+Gmsh:
+  description: Gmsh .msh import for 2D/3D elastic plates
+  decks:
+    gmsh_2D.yaml: reference
+    gmsh_3D.yaml: reference
+Correspondence_Elastic_Plastic:
+  description: Correspondence elastoplastic material
+  decks:
+    correspondence_elastic_plastic.yaml: reference
+Hetval:
+  description: Temperature-dependent heat flux via a compiled HETVAL Fortran library
+  decks:
+    hetval.yaml: reference
+Umat:
+  description: User-defined material via compiled Fortran UMAT/VUMAT
+  decks:
+    umat.yaml: full
+    vumat.yaml: full
+    umat_matrix.yaml: full
+Small:
+  description: Minimal deck with a few nodes
+  decks:
+    Input.yaml: full
+Additive_basics:
+  description: Additive manufacturing basics, 2D/3D layer deposition and G-code
+  path: test/fullscale_tests/test_Additive
+  tested: true
+Bond_Based_Elastic:
+  description: Bond-based PD elastic solid (1D/2D/3D, 4-point bending)
+  path: test/fullscale_tests/test_Bond_Based_Elastic
+  tested: true
+Correspondence_Elastic:
+  description: Correspondence elastic material with prescribed strain/stress BCs
+  path: test/fullscale_tests/test_Correspondence_Elastic
+  tested: true
+PD_Solid_Elastic:
+  description: PD solid elastic model under prescribed strain states
+  path: test/fullscale_tests/test_PD_Solid_Elastic
+  tested: true
+Newmark:
+  description: Newmark time integration for dynamic PD problems
+  path: test/fullscale_tests/test_Newmark
+  tested: true
+Multistep:
+  description: Multi-step sequential thermo-mechanical analysis
+  path: test/fullscale_tests/test_Multistep
+  tested: true
+Penalty_Contact:
+  description: Penalty-based contact between distinct PD bodies, with friction
+  path: test/fullscale_tests/test_Penalty_Contact
+  tested: true
+Surface_Correction:
+  description: Volume-based surface (boundary) correction
+  path: test/fullscale_tests/test_Surface_Correction
+  tested: true
+FEM_Coupling:
+  description: FEM-PD coupled simulation (Arlequin method)
+  path: test/fullscale_tests/test_FEM_Coupling
+  tested: true

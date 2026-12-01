@@ -40,7 +40,7 @@ jobs:
         julia-version: ["1.12", "1.13"]
         os: [ubuntu-latest]
         # parts of test/runtests.jl, run in parallel (PERILAB_TEST_GROUP)
-        group: [unit, fullscale_a, fullscale_b]
+        group: [unit, fullscale_a, fullscale_b, examples]
 
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
@@ -64,7 +64,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: artifact-${{matrix.julia-version}}-${{matrix.group}}
-          path: test/fullscale_tests/
+          path: |
+            test/fullscale_tests/
+            examples/
           if-no-files-found: error
           retention-days: 30
       - name: Process Coverage

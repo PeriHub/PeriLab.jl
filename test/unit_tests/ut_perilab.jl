@@ -32,10 +32,26 @@ end
                                                    ])
 end
 
-# @testset "ut_get_examples" begin
-#     PeriLab.get_examples()
-#     @test isdir("examples")
-#     @test isdir("examples/DCB")
-#     @test isfile("examples/DCB/DCBmodel.yaml")
-#     rm("examples", recursive = true)
-# end
+@testset "ut_examples" begin
+    manifest = PeriLab.example_manifest()
+    for (name, entry) in manifest
+        @test haskey(entry, "description")
+        dir = PeriLab.example_dir(name, entry)
+        @test isdir(dir)
+        for deck in keys(get(entry, "decks", Dict()))
+            @test isfile(joinpath(dir, deck))
+        end
+    end
+    dest = mktempdir()
+    # with a prepare script that writes the mesh, and from a test folder
+    target = PeriLab.copy_example("Thermal_shock", dest)
+    @test isfile(joinpath(target, "Thermal_shock.yaml"))
+    @test isfile(joinpath(target, "thermal_shock.txt"))
+    target = PeriLab.copy_example("Abaqus", dest)
+    @test isfile(joinpath(target, "Abaqus.yaml"))
+    @test !isdir(joinpath(target, "Reference"))
+    @test !isfile(joinpath(target, "compare.cmd"))
+    target = PeriLab.copy_example("Newmark", dest)
+    @test !any(f -> startswith(f, "test_") && endswith(f, ".jl"), readdir(target))
+    rm(dest; recursive = true)
+end

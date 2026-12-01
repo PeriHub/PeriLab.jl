@@ -15,9 +15,9 @@ include("helper.jl")
 MPI.Init()
 
 # PERILAB_TEST_GROUP runs one part of the tests (the CI jobs run the parts in parallel):
-# unit, fullscale_a or fullscale_b; all parts by default
+# unit, fullscale_a, fullscale_b or examples; all parts by default
 const TEST_GROUP = get(ENV, "PERILAB_TEST_GROUP", "all")
-TEST_GROUP in ("all", "unit", "fullscale_a", "fullscale_b") ||
+TEST_GROUP in ("all", "unit", "fullscale_a", "fullscale_b", "examples") ||
     error("Unknown PERILAB_TEST_GROUP \"$TEST_GROUP\"")
 run_group(group) = TEST_GROUP in ("all", group)
 
@@ -353,17 +353,11 @@ run_group(group) = TEST_GROUP in ("all", group)
             @testset "test_stvd_flow" begin
                 include("fullscale_tests/test_stvd_flow/test_stvd_flow.jl")
             end
-            @testset "test_hetval" begin
-                include("fullscale_tests/test_Hetval/test_Hetval.jl")
-            end
             @testset "test_thermal_decomp" begin
                 include("fullscale_tests/test_thermal_decomp/test_thermal_decomp.jl")
             end
             @testset "test_Correspondence_Elastic" begin
                 include("fullscale_tests/test_Correspondence_Elastic/test_Correspondence_Elastic.jl")
-            end
-            @testset "test_Correspondence_Elastic_Plastic" begin
-                include("fullscale_tests/test_Correspondence_Elastic_Plastic/test_Correspondence_Elastic_Plastic.jl")
             end
             @testset "test_Correspondence_Elastic_with_zero_E_control" begin
                 include("fullscale_tests/test_correspondence_elastic_with_zero_E_control/test_correspondence_elastic_with_zero_E_control.jl")
@@ -373,12 +367,6 @@ run_group(group) = TEST_GROUP in ("all", group)
             end
             @testset "test_DCB" begin
                 include("fullscale_tests/test_DCB/test_DCB.jl")
-            end
-            @testset "test_Abaqus" begin
-                include("fullscale_tests/test_Abaqus/test_Abaqus.jl")
-            end
-            @testset "test_gmsh" begin
-                include("fullscale_tests/test_Gmsh/test_Gmsh.jl")
             end
             @testset "test_aniso_damage" begin
                 include("fullscale_tests/test_aniso_damage/test_aniso_damage.jl")
@@ -411,9 +399,6 @@ run_group(group) = TEST_GROUP in ("all", group)
             @testset "test_FEM_coupling" begin
                 include("fullscale_tests/test_FEM_Coupling/test_FEM_Coupling.jl")
             end
-            @testset "test_umat" begin
-                include("fullscale_tests/test_Umat/test_Umat.jl")
-            end
             @testset "test_bond_based_elastic" begin
                 include("fullscale_tests/test_Bond_Based_Elastic/test_Bond_Based_Elastic.jl")
             end
@@ -426,6 +411,12 @@ run_group(group) = TEST_GROUP in ("all", group)
             @testset "test_bond_filter_contact" begin
                 include("fullscale_tests/test_bond_filter_contact/test_bond_filter_contact.jl")
             end
+        end
+    end
+    if run_group("examples")
+        @testset "examples" begin
+            # every example of examples/examples.yaml, see examples_tests.jl
+            include("examples_tests.jl")
         end
     end
 end

@@ -26,7 +26,7 @@ The output should look like this:
 <script src="https://asciinema.org/a/649032.js" id="asciicast-649032" async="true"></script>
 ```
 
-`PeriLab -e` copies the examples into the current directory. The structure of the `yaml` input deck is described in [Input File](input_yaml.md).
+`PeriLab -e` lists the examples (`examples/examples.yaml`) and copies the chosen one to `./examples`. The structure of the `yaml` input deck is described in [Input File](input_yaml.md).
 
 Useful options:
 
