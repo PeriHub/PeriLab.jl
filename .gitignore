@@ -26,3 +26,13 @@ test/tmp/test.jl
 docs/src/generated/
 .superpowers/
 docs/superpowers/
+
+# meshes written by the mesh.jl of an example
+examples/Crack_branching/crack_branching.txt
+examples/Crack_branching_coupled/*.txt
+examples/Impact_branching/*.txt
+examples/Thermal_shock/thermal_shock.txt
+
+# GIFs of the README gallery are uploaded to GitHub, not committed (assets/render_gif.py renders them)
+assets/*.gif
+assets/*.gif.license

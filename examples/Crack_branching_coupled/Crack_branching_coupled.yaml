@@ -1,0 +1,101 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Crack branching (Ha & Bobaru 2010, see ../Crack_branching) with FEM/PD coupling:
+# the load is introduced in FEM strips (|y| >= 15 mm, 1 mm quads), the cracks grow in the
+# peridynamic region (|y| < 17 mm, dx = 0.25 mm). Arlequin coupling in 15 <= |y| <= 17 mm.
+# Units: mm, s, t, N, MPa.
+# The mesh files are written by mesh.jl (run by `PeriLab -e` and the tests).
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: mesh.txt
+    Input External Topology:
+      File: topology.txt
+      Add Neighbor Search: false
+    Node Sets:
+      Top: ns_top.txt
+      Bottom: ns_bottom.txt
+    Bond Filters:
+      Pre-crack:
+        Type: Rectangular_Plane
+        Lower Left Corner X: -50.1
+        Lower Left Corner Y: 0.0
+        Lower Left Corner Z: -1.0
+        Bottom Unit Vector X: 1.0
+        Bottom Unit Vector Y: 0.0
+        Bottom Unit Vector Z: 0.0
+        Bottom Length: 50.1
+        Side Length: 2.0
+        Normal X: 0.0
+        Normal Y: 1.0
+        Normal Z: 0.0
+  FEM:
+    Element Type: Lagrange
+    Degree: 1
+    Material Model: Glass FEM
+    Coupling:
+      Coupling Type: Arlequin
+      PD Weight: 0.5
+      Kappa: 65000.0
+  Models:
+    Material Models:
+      Glass:
+        Material Model: Bond-based Elastic
+        Symmetry: isotropic plane stress
+        Young's Modulus: 65000.0
+        Poisson's Ratio: 0.3333333333333333
+      Glass FEM:
+        Material Model: Correspondence Elastic
+        Symmetry: isotropic plane stress
+        Young's Modulus: 65000.0
+        Poisson's Ratio: 0.3333333333333333
+        Zero Energy Control: Global
+    Damage Models:
+      Damage:
+        Damage Model: Critical Energy
+        Critical Value: 0.204
+  Blocks:
+    FEM:
+      Block ID: 1
+      Material Model: Glass FEM
+      Density: 2.235e-9
+      Horizon: 1.001
+      FEM: true
+    PD:
+      Block ID: 2
+      Material Model: Glass
+      Damage Model: Damage
+      Density: 2.235e-9
+      Horizon: 1.001
+      FEM: false
+  Boundary Conditions:
+    # traction 12 MPa on the FEM edges: 12 N per node for 1 mm element edges
+    Traction_Top:
+      Type: Dirichlet
+      Variable: Forces
+      Node Set: Top
+      Coordinate: y
+      Value: 12.0
+    Traction_Bottom:
+      Type: Dirichlet
+      Variable: Forces
+      Node Set: Bottom
+      Coordinate: y
+      Value: -12.0
+  Solver:
+    Initial Time: 0.0
+    Final Time: 46.0e-6
+    Material Models: true
+    Damage Models: true
+    Verlet:
+      Safety Factor: 0.9
+  Outputs:
+    Output1:
+      Output Filename: crack_branching_coupled
+      Output File Type: Exodus
+      Number of Output Steps: 92
+      Output Variables:
+        Damage: true
+        Displacements: true

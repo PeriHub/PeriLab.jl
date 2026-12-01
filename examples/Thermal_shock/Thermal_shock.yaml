@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Thermal shock of a ceramic plate (cf. Jiang et al. 2012): an alumina plate (50 x 10 mm) at
+# 600 K is quenched at its edges to 300 K. Heat conduction, thermal expansion and damage are
+# coupled; periodic cracks grow from the cooled edges.
+# Units: mm, s, t, N, MPa, K. Mesh: dx = 0.1 mm, horizon 0.4 mm (m = 4).
+# Mass scaling: the density is 1e8 times and the specific heat 1e-8 times the physical value
+# (rho * c_p unchanged, so heat conduction is physical); this makes the mechanical time step
+# fit the thermal time scale while the mechanical response stays quasi-static.
+# The mesh files are written by mesh.jl (run by `PeriLab -e` and the tests).
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: thermal_shock.txt
+    Node Sets:
+      Left: x < 0.1
+      Right: x > 49.9
+      Bottom: y < 0.1
+      Top: y > 9.9
+      All: All
+  Models:
+    Material Models:
+      Alumina:
+        Material Model: Bond-based Elastic
+        Symmetry: isotropic plane stress
+        Young's Modulus: 370000.0
+        Poisson's Ratio: 0.3333333333333333
+    Damage Models:
+      Damage:
+        Damage Model: Critical Energy
+        Critical Value: 0.033
+    Thermal Models:
+      Thermal:
+        Thermal Model: Thermal Flow+Thermal Expansion
+        Thermal Conductivity: 31.0
+        Thermal Expansion Coefficient: 7.5e-6
+        Reference Temperature: 600.0
+  Blocks:
+    Plate:
+      Block ID: 1
+      Material Model: Alumina
+      Damage Model: Damage
+      Thermal Model: Thermal
+      Density: 0.398
+      Specific Heat Capacity: 8.8
+      Horizon: 0.401
+  Boundary Conditions:
+    Initial Temperature:
+      Type: Initial
+      Variable: Temperature
+      Node Set: All
+      Value: 600.0
+    Quench Left:
+      Type: Dirichlet
+      Variable: Temperature
+      Node Set: Left
+      Value: 300.0
+    Quench Right:
+      Type: Dirichlet
+      Variable: Temperature
+      Node Set: Right
+      Value: 300.0
+    Quench Bottom:
+      Type: Dirichlet
+      Variable: Temperature
+      Node Set: Bottom
+      Value: 300.0
+    Quench Top:
+      Type: Dirichlet
+      Variable: Temperature
+      Node Set: Top
+      Value: 300.0
+  Solver:
+    Initial Time: 0.0
+    Final Time: 1.0
+    Material Models: true
+    Damage Models: true
+    Thermal Models: true
+    Verlet:
+      Safety Factor: 0.9
+  Outputs:
+    Output1:
+      Output Filename: thermal_shock
+      Output File Type: Exodus
+      Number of Output Steps: 100
+      Output Variables:
+        Damage: true
+        Temperature: true
+        Displacements: true

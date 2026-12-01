@@ -10,6 +10,10 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
+      # keeps the repository small: every user downloads the whole tree, every clone the history.
+      # Meshes belong in a generator script (see examples/examples.yaml), references must be small.
+      - id: check-added-large-files
+        args: ["--maxkb=3000"]
       - id: check-yaml
       - id: end-of-file-fixer
         # meshes, node sets, reference data and .license files are data, not text to tidy
