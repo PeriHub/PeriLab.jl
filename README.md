@@ -18,9 +18,6 @@ SPDX-License-Identifier: BSD-3-Clause
 [cov-img]: https://codecov.io/gh/perihub/PeriLab.jl/branch/main/graph/badge.svg
 [cov-url]: https://codecov.io/gh/perihub/PeriLab.jl
 
-[code-style-img]: https://img.shields.io/badge/code%20style-blue-4495d1.svg
-[code-style-url]: https://github.com/invenia/BlueStyle
-
 [aqua-img]: https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg
 [aqua-url]: https://github.com/JuliaTesting/Aqua.jl
 
@@ -43,221 +40,251 @@ SPDX-License-Identifier: BSD-3-Clause
 [youtube-url]: https://www.youtube.com/@PeriHub
 
 [hirse-img]: https://img.shields.io/badge/Promo-8db427?label=HiRSE&labelColor=005aa0
-[hrise-url]: https://www.helmholtz-hirse.de/promo.html
+[hirse-url]: https://www.helmholtz-hirse.de/promo.html
 
 | **Documentation** | **Build Status** |  **Quality** |
 |:----:|:----:|:----:|
 | [![][docs-stable-img]][docs-stable-url] [![][docs-dev-img]][docs-dev-url] | [![][ci-img]][ci-url] [![][cov-img]][cov-url] | [![][aqua-img]][aqua-url] [![][sciml-img]][sciml-url] |
 | **Deployment** | **License** | **Socials** |
-| [![][release-img]][release-url]  [![][docker-img]][docker-url] | [![][license-img]][license-url] [![][doi-img]][doi-url] | [![][youtube-img]][youtube-url] [![][hirse-img]][hrise-url] |
+| [![][release-img]][release-url]  [![][docker-img]][docker-url] | [![][license-img]][license-url] [![][doi-img]][doi-url] | [![][youtube-img]][youtube-url] [![][hirse-img]][hirse-url] |
 
-Welcome to `PeriLab`, a comprehensive platform for working with peridynamics, designed to support researchers and practitioners at all levels of expertise.
+`PeriLab` is a Julia package for peridynamic simulations: fracture, contact, thermal and
+multi-physics problems, and additive manufacturing processes, from a laptop to an MPI cluster.
 
-<p align="center" style="font-size:0;"><!--
-  PeriLab_crack      --><img align="middle" src="https://raw.githubusercontent.com/PeriHub/PeriLab.jl/main/assets/PeriLab_crack.gif" width="50%"><!--
-  PeriLab_additive      --><img align="middle" src="https://raw.githubusercontent.com/PeriHub/PeriLab.jl/main/assets/PeriLab_additive.gif" width="50%">
-</p>
+<!-- Gallery: GIFs uploaded to GitHub (github.com/user-attachments, not in the repository and the
+package download), rendered with assets/render_gif.py (< 3 MB each); the command for each tile is
+in the docstring of the script. Planned: model reduction, MPI scaling plot. -->
+<table align="center">
+  <tr>
+    <td align="center" colspan="2">
+      <img src="https://github.com/user-attachments/assets/69d1bc36-33d6-4ecd-9624-ade9a068c41a" width="640"><br>
+      <b>Dynamic crack branching</b> in a pre-cracked glass plate (Ha &amp; Bobaru 2010): the crack
+      branches without any crack tracking or branching criterion (<a href="examples/Crack_branching">example</a>)
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="https://github.com/user-attachments/assets/d92dc262-fee0-4f08-bccc-b3ee58528ff6" width="100%"><br>
+      <b>Impact and contact</b>: a steel projectile hits the edge of a glass plate, cracks branch from the impact zone
+      (<a href="examples/Impact_branching">example</a>)
+    </td>
+    <td align="center" width="50%">
+      <img src="https://github.com/user-attachments/assets/53e6a00d-b549-4f38-ba2d-5e235d87b43a" width="100%"><br>
+      <b>FEM/PD coupling</b>: the load enters through finite elements (gray), the crack grows in the peridynamic region
+      (<a href="examples/Crack_branching_coupled">example</a>)
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="https://github.com/user-attachments/assets/7afc9073-d3d7-4a49-a009-2036ce0eab22" width="100%"><br>
+      <b>Multiphysics</b>: thermal shock of a quenched ceramic plate, heat conduction, thermal expansion and damage coupled
+      (<a href="examples/Thermal_shock">example</a>)
+    </td>
+    <td align="center" width="50%">
+      <img src="https://github.com/user-attachments/assets/48aa3005-1606-4635-933c-a41c8e299eaa" width="100%"><br>
+      <b>Additive manufacturing</b>: a Benchy printed from G-code, temperature during deposition
+      (<a href="https://www.youtube.com/watch?v=J55n2xWJosA">video</a>)
+    </td>
+  </tr>
+</table>
+
+More videos on the [PeriHub YouTube channel](https://www.youtube.com/@PeriHub):
+[damage](https://www.youtube.com/watch?v=ClV2ojQPrFM),
+[contact](https://www.youtube.com/watch?v=qj7xGgmjEdE),
+[multiphysics](https://www.youtube.com/watch?v=byhz-_RW0Lw).
 
 ## Overview
 - [Features](#features)
-- [Documentation](#documentation)
-   - [Examples](#examples)
 - [Installation](#installation)
-   - [Getting Started with `PeriLab`](#getting-started-with-perilab)
-   - [Parallel Processing with PeriLab (MPI)](#parallel-processing-with-perilab-mpi)
-   - [Installing with Docker](#installing-with-docker)
-   - [Web Framework PeriHub](#web-framework-perihub)
-   - [PeriLab on PeriHub](#perilab-on-perihub)
-- [What's Next](#whats-next)
+   - [Getting started](#getting-started)
+   - [A minimal input deck](#a-minimal-input-deck)
+   - [Parallel processing (MPI and threads)](#parallel-processing-mpi-and-threads)
+   - [Docker](#docker)
+   - [Web framework PeriHub](#web-framework-perihub)
+- [Documentation and examples](#documentation-and-examples)
 - [Contributing](#contributing)
-   - [Development](#development)
 - [Questions](#questions)
 - [Licensing](#licensing)
 - [How to cite](#how-to-cite)
 - [Acknowledgments](#acknowledgments)
-   - [Partners](#partners)
-   - [Authors](#authors)
-- [Project status](#project-status)
+
 ## Features
 
-- 🚀 **Easy Installation**: PeriLab's straightforward installation process makes it accessible for researchers and engineers without extensive computational expertise.
+**Formulations and models**
+- Bond-based, bond-associated, ordinary and non-ordinary (correspondence) state-based peridynamics
+- Material models: elastic, plastic and more; Abaqus UMAT, VUMAT and HETVAL subroutines usable as models
+- Damage models: critical stretch, energy based criteria; crack propagation and delamination
+- Modular architecture: own material and damage models plug in through a template and register call
 
-- ✒️ **Modularization**: The software is designed with a modular architecture that allows users to easily integrate their own material and damage models.
+**Physics**
+- 👊 Contact between bodies with several contact conditions
+- 🔥 Thermal models: heat transfer, thermal expansion, HETVAL
+- 🖨️ Additive manufacturing from G-code or KUKA robot programs, including residual stresses and sag with a static thermo-mechanical solver
+- 💧 Degradation: corrosion and thermal decomposition
+- 🧲 Multiphysics: combine material, thermal, damage and degradation models in one simulation
 
-- 🎨 **Formulations**: Bond-based, bond-associated, as well as ordinary and non-ordinary state-based peridynamic formulations can be used with PeriLab.
+**Solvers**
+- Explicit `Verlet`, `Static`, `Newmark` and matrix-based solvers; switch between them in multistep simulations
+- A `Fallback` solver takes over steps the main solver cannot compute
+- Guyan and (multi-level) Craig-Bampton model reduction of linear regions
+- FEM/PD coupling (Arlequin)
+- Surface correction, e.g. volume correction
 
-- 🔩 **Material models**: PeriLab supports various material models, such as elastic, plastic, and more, enabling simulation of complex materials and structures.
+**Performance**
+- ⚡ MPI and multithreading, from a laptop to HPC clusters
 
-- 🔨 **Damage models**: [Damage](https://www.youtube.com/watch?v=ClV2ojQPrFM) models such as critical stretch or an energy based criterium are included to simulate different types of damage, such as crack propagation or delamination, in their peridynamic simulations.
-
-- 👊 **Contact**: [Simulation](https://www.youtube.com/watch?v=qj7xGgmjEdE) of contact between objects is supported with a variety of contact conditions.
-
-- 💧 **Degradation**: Degradation models such as corrosion and thermal decomposition change the material over time.
-
-- 👬 **FEM/PD coupling**: Coupling between Peridynamics and the Finite element method is supported.
-
-- 🔥 **Additive Manufacturing**: PeriLab supports [additive manufacturing](https://www.youtube.com/watch?v=J55n2xWJosA) from G-code or Kuka robot programs, including residual stresses and sag of prints with a static thermo-mechanical solver.
-
-- 🔑 **Solver**: Different solvers like `Verlet`, `Static`, `Newmark` or `Matrix-based`, can be utilized, switching between those is also supported. A `Fallback` solver takes over steps the main solver cannot compute.
-
-- 🗜️ **Model reduction**: Guyan and (multi-level) Craig-Bampton condensation of linear regions in the matrix-based Verlet solver.
-
-- 🧲 **Multi physics**: PeriLab supports [multimodels](https://www.youtube.com/watch?v=byhz-_RW0Lw) simulations, combining different types of peridynamic physical  and damage models to create a comprehensive simulation environment.
-
-- 🔌 **Subroutine Interfaces**: Subroutines, such as UMAT, VUMAT and HETVAL are usable as material models
-
-- ⚡ **MPI and threads**: PeriLab supports parallel computing using Message Passing Interface (MPI) technology and multithreading to improve simulation performance on high-performance clusters.
-
-- 🔁 **Multistep simulations**: PeriLab supports the definition of multiple solver steps, allowing to combine different environmental conditions in a single run.
-
-- 📐 **Surface Correction**: PeriLab provides tools for surface correction, such as the `Volume correction` method.
-
-- 💻 **HPC capabilities**: PeriLab is designed for high-performance computing (HPC) environments, allowing users to run large-scale simulations efficiently.
-
-- 📤📥 **Exodus Input/Output**: PeriLab uses the Exodus II data format for input and output, enabling easy transfer of data between simulation tools.
-
-- 🧮 **Abaqus Input**: PeriLab supports Abaqus input files, allowing users to create custom Abaqus models for their simulations.
-
-- 🗒️ **Gmsh Import**: PeriLab supports importing geometry from Gmsh files, allowing users to define complex geometries for their simulations.
-
-- ➗ **Bond filter**: The bond filter feature allows users to apply specific conditions to the bonds between particles in a simulation, influencing their behavior and interaction with other particles.
-
-- 🔧 **User specified Input/Output**: PeriLab provides flexible options for users to specify custom input and output files, enabling easy data manipulation and analysis.
-
-- ✅ **Validated input**: Every key of the input deck is declared with type, default and range; the deck is checked before the run and all problems are reported at once. A JSON Schema (`PeriLab --json_schema`) enables editor completion.
-
-- 🌐 **API**: A REST API runs and validates simulations, e.g. for the [PeriHub](https://github.com/PeriHub/PeriHub) web framework.
-
-- 🧪 **Test Pipeline**: The PeriLab Source Code will be tested in a test pipeline to ensure its correctness and performance.
-
-
-## Documentation
-
-Explore the comprehensive [documentation](https://perihub.github.io/PeriLab.jl/) for `PeriLab` and
-the seminar information for the first German Peridynamics course [Lecture Non-local structural mechanics and peridynamics](https://perihub.github.io/PeriLab.jl/dev/lecture/lecture/).
-
-### Examples
-
-A few basic examples of `PeriLab` can be found in the [examples](https://github.com/PeriHub/PeriLab.jl/tree/main/examples) directory, or if you want to have a look at results go to our growing [PeriLab-Results service](https://perilab-results.nimbus-extern.dlr.de).
-
+**Input / output and tooling**
+- Exodus II input and output, CSV export, Abaqus and Gmsh mesh import
+- Bond filters to cut bonds along planes or disks
+- ✅ Validated input: every key is declared with type, default and range; all problems in a deck are reported at once before the run. `PeriLab --json_schema` writes a JSON Schema for editor completion
+- 🌐 REST API to run and validate simulations, e.g. for the [PeriHub](https://github.com/PeriHub/PeriHub) web framework
 
 ## Installation
 
-The `PeriLab` package is available through the Julia package system and can be installed as an App using the following commands:
+`PeriLab` requires Julia 1.12 or newer and is installed as an app:
 
 ```julia
 using Pkg
 Pkg.Apps.add("PeriLab")
 ```
 
->Note: Alternatively, you can also download the binaries for Windows or Linux directly from the [release page](https://github.com/PeriHub/PeriLab.jl/releases), Julia is already included there.
+>Note: Binaries for Windows and Linux with Julia included are on the [release page](https://github.com/PeriHub/PeriLab.jl/releases).
 
-### Getting Started with `PeriLab`
-
-Jumpstart your exploration of the PeriLab simulation core with provided examples. Run the following commands in your terminal:
+### Getting started
 
 ```sh
-PeriLab -e
+PeriLab -e                                   # pick an example and copy it to ./examples
+PeriLab --dry_run examples/DCB/DCBmodel.yaml # check the deck, estimate runtime and file size
 PeriLab examples/DCB/DCBmodel.yaml
 ```
->Note: Every input key is listed in the [input reference](https://perihub.github.io/PeriLab.jl/dev/generated/input_sections/). In Julia, `PeriLab.describe("Solver")` prints the keys of a section or model, and `PeriLab.describe("Solver"; template = true)` a YAML block to start from.
 
-### Parallel Processing with `PeriLab` (MPI)
+Results are written as Exodus files and can be viewed with [ParaView](https://www.paraview.org).
 
-To handle large-scale problems efficiently, install [MPI](https://juliaparallel.org/MPI.jl/stable/usage/). Run PeriLab with two processors on a **Linux** system using the following commands:
+### A minimal input deck
+
+A steel plate, fixed on the left and pulled on the right until it breaks. `plate.txt` lists the
+nodes with the header `x y block_id volume`:
+
+```yaml
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: plate.txt
+    Node Sets:
+      Left: x < 0.25
+      Right: x > 9.65
+  Models:
+    Material Models:
+      Steel:
+        Material Model: PD Solid Elastic
+        Symmetry: isotropic plane stress
+        Young's Modulus: 210000.0
+        Poisson's Ratio: 0.3
+    Damage Models:
+      Damage:
+        Damage Model: Critical Stretch
+        Critical Value: 0.01
+  Blocks:
+    Plate:
+      Block ID: 1
+      Material Model: Steel
+      Damage Model: Damage
+      Density: 7.85e-9
+      Horizon: 0.301
+  Boundary Conditions:
+    Fix:
+      Type: Dirichlet
+      Variable: Displacements
+      Node Set: Left
+      Coordinate: x
+      Value: 0.0
+    Pull:
+      Type: Dirichlet
+      Variable: Displacements
+      Node Set: Right
+      Coordinate: x
+      Value: 100.0*t
+  Solver:
+    Initial Time: 0.0
+    Final Time: 1.0e-3
+    Material Models: true
+    Damage Models: true
+    Verlet:
+      Safety Factor: 0.9
+  Outputs:
+    Output1:
+      Output Filename: plate
+      Output File Type: Exodus
+      Number of Output Steps: 50
+      Output Variables:
+        Displacements: true
+        Damage: true
+```
+
+Every key is listed in the [input reference](https://perihub.github.io/PeriLab.jl/dev/generated/input_sections/).
+In Julia, `PeriLab.describe("Solver")` prints the keys of a section or model, and
+`PeriLab.describe("Solver"; template = true)` a YAML block to start from.
+
+### Parallel processing (MPI and threads)
+
+Install the MPI launcher once:
 
 ```sh
-$ julia
-julia> using MPI
-julia> MPI.install_mpiexecjl()
+julia -e 'using MPI; MPI.install_mpiexecjl()'
 ```
->Note: If you work with **Windows 10 or higher** you can use the [WSL](https://learn.microsoft.com/en-us/windows/wsl/install) environment.
 
-Run PeriLab with two processors:
+Run with two ranks, each pinned to a core:
+
 ```sh
-$ mpiexecjl -n 2 -bind-to core julia -e 'using PeriLab' examples/DCB/DCBmodel.yaml
+mpiexecjl -n 2 -bind-to core julia -e 'using PeriLab' examples/DCB/DCBmodel.yaml
 ```
 
-`-bind-to core` pins every rank to one core, so the operating system does not move ranks between cores or sockets. This keeps caches and memory local and can shorten runs with many ranks considerably. For ranks with several threads, reserve a core per thread, e.g. 4 ranks with 4 threads each:
+For ranks with several threads reserve one core per thread, e.g. 4 ranks with 4 threads each:
+
 ```sh
-$ mpiexecjl -n 4 -bind-to core:4 julia -t 4 -e 'using PeriLab' examples/DCB/DCBmodel.yaml
+mpiexecjl -n 4 -bind-to core:4 julia -t 4 -e 'using PeriLab' examples/DCB/DCBmodel.yaml
 ```
-With OpenMPI the options are `--bind-to core` and `--map-by slot:PE=4`; with Slurm use `srun --cpu-bind=cores`.
 
->Note: For HPC configurations please refer to [here](https://juliaparallel.org/MPI.jl/stable/configuration/#configure_jll_binarys).
+Pinning keeps caches and memory local and can shorten runs with many ranks considerably. With
+OpenMPI the options are `--bind-to core` and `--map-by slot:PE=4`; with Slurm use
+`srun --cpu-bind=cores`. On Windows use [WSL](https://learn.microsoft.com/en-us/windows/wsl/install).
+For HPC systems see the [MPI.jl configuration](https://juliaparallel.org/MPI.jl/stable/configuration/#configure_jll_binarys).
 
-### Installing with Docker
+### Docker
 
- To install PeriLab using the official Perihub/Perilab Docker image, follow these steps:
+```sh
+docker pull perihub/perilab
+docker run -it --rm -v <local_simulation_dir>:/app/simulations perihub/perilab bash
+```
 
-1. **Install Docker**: Before you begin, ensure that you have Docker installed on your system. You can download and install Docker from the official website (https://www.docker.com/). Make sure your system meets the minimum requirements for running Docker.
+### Web framework `PeriHub`
 
-2. **Pull the Perihub/Perilab Docker image**: Use the following command in a terminal or command prompt to pull the latest Perihub/Perilab Docker image from the Docker Hub repository:
+PeriLab is included as a ready-to-use application in the [PeriHub](https://github.com/PeriHub/PeriHub) web framework.
 
-   ```bash
-   docker pull perihub/perilab
-   ```
+## Documentation and examples
 
-3. **Run the Docker container**: Once the image has been downloaded, create a new directory for your PeriLab simulations and navigate to it in the terminal or command prompt. Run the following command to start the Docker container:
-
-   ```bash
-   docker run -it --rm -v <path_to_local_simulations_directory>:/app/simulations perihub/perilab bash
-   ```
-
-   Replace `<path_to_local_simulations_directory>` with the absolute path to a local directory where you want to store your PeriLab simulations. This command will open a new terminal session inside the Docker container.
-
-Now, you've successfully installed PeriLab using the official Perihub/Perilab Docker image. You can start running your own peridynamic simulations within the container.
-
-### Web Framework `PeriHub`
-
-PeriLab is also included as a ready to use application in the [PeriHub](https://github.com/PeriHub/PeriHub) web framework.
-
-### `PeriLab` on `JuliaHub`
-
-Experience the convenience of using PeriLab as a ready-to-use application on JuliaHub. Simply create an [account](https://juliahub.com), navigate to the [applications page](https://juliahub.com/ui/Applications), and add the repository URL: https://github.com/PeriHub/PeriLab.jl.
-
-Configure advanced options, such as _filename_, _dryrun_, _verbosity_, _debug_, and _silence_. Click __Start__ and monitor the job progress. Results will be available in a zipped folder.
-
-Hit the __Start__ button and wait for the job to finish, the results will be available in a zipped folder.
-
->Note: The free tier on `JuliaHub` offers 20 hours of computational time per month.
-
-## What's Next?
-
-Here are some exciting tasks on our roadmap:
-
-- ➕ **More material and damage models**: PeriLab's future development plans include adding more sophisticated material models (e.g., viscoelastic-plastic) and damage models, expanding the software's applicability to a wider range of real-world phenomena.
-
-- 🏎️ **Optimizations**: As part of its ongoing development, PeriLab will continue to focus on optimizing the simulation process by incorporating new techniques like parallel optimization algorithms for improved efficiency and reduced computational resources.
-
-Feel free to contribute and help us make PeriLab even better! 🙌
-
-Here are the planned [issues](https://github.com/PeriHub/PeriLab.jl/issues) and [milestones](https://github.com/PeriHub/PeriLab.jl/milestones).
+- [Documentation](https://perihub.github.io/PeriLab.jl/), including the lecture
+  [Non-local structural mechanics and peridynamics](https://perihub.github.io/PeriLab.jl/dev/lecture/lecture/)
+- [Examples](https://github.com/PeriHub/PeriLab.jl/tree/main/examples) in this repository, listed in
+  [`examples/examples.yaml`](examples/examples.yaml) and tested in CI; `PeriLab -e` copies one
+- Results of many simulations on the [PeriLab-Results service](https://perilab-results.nimbus-extern.dlr.de)
+- Planned work: [issues](https://github.com/PeriHub/PeriLab.jl/issues) and [milestones](https://github.com/PeriHub/PeriLab.jl/milestones)
 
 ## Contributing
 
-We welcome contributions in various forms, including bug reports, documentation improvements, feature suggestions, and more. To get started, follow these steps and have a look at the [Contribution Guidelines](CONTRIBUTING.md):
+We welcome bug reports, documentation improvements, feature suggestions and code. See the
+[Contribution Guidelines](CONTRIBUTING.md). To work on the source:
 
-### Development
-1. **Clone the repository:**
 ```sh
 git clone https://github.com/PeriHub/PeriLab.jl
 cd PeriLab.jl
-```
-2. **Activate the environment and install dependencies:**
-```sh
-$ julia
-julia> ]
-pkg> app dev .
-```
-3. **Run PeriLab:**
-```sh
+julia            # then press ] and run: app dev .
 PeriLab examples/DCB/DCBmodel.yaml
 ```
 
 ## Questions
-For any questions or inquiries about PeriLab.jl, feel free to reach out to the authors via E-mail or open a [discussion](https://github.com/PeriHub/PeriLab.jl/discussions).
 
+Open a [discussion](https://github.com/PeriHub/PeriLab.jl/discussions) or contact the authors.
 
 ## Licensing
 
@@ -273,57 +300,29 @@ Images in the documentation and the logos are licensed under CC-BY-NC-ND-3.0-DE 
 dependencies and bundled binaries keep their own licenses (e.g. Gmsh under the GPL).
 
 ## How to cite
-To cite PeriLab in your publications please use the following [paper](https://doi.org/10.1016/j.softx.2024.101700).
 
-```s
-@Article{WillbergC2024,
-author={Willberg, Christian
-and Hesse, Jan-Timo
-and Pernatii, Anna},
-title={{PeriLab - Peridynamic Laboratory}},
-journal={SoftwareX},
-year={2024},
-publisher={Elsevier},
-volume={26},
-issn={2352-7110},
-doi={10.1016/j.softx.2024.101700},
-url={https://doi.org/10.1016/j.softx.2024.101700}
-}
-```
-
-Updates exist for
-[v1.3.6](https://doi.org/10.1016/j.softx.2025.102168) and [v.2.0](https://doi.org/10.1016/j.softx.2026.102644).
-
-
+Please cite the [PeriLab paper](https://doi.org/10.1016/j.softx.2024.101700) (GitHub's
+*Cite this repository* button gives the reference from [`CITATION.cff`](CITATION.cff)).
+Updates exist for [v1.3.6](https://doi.org/10.1016/j.softx.2025.102168) and
+[v2.0](https://doi.org/10.1016/j.softx.2026.102644).
 
 ## Acknowledgments
-Funding and acknowledgment infos can be found under [acknowledgments](ACKNOWLEDGEMENTS.md)
 
-### Partners
+Funding information is in [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md).
 
-
-| <img src="https://raw.githubusercontent.com/PeriHub/PeriLab.jl/main/assets/dlr.jpg" height="200" title="German Aerospace Center"> |
-:------------------------------------------------------------------------------------------------------------------------------:|
-| [German Aerospace Center](http://www.dlr.de/sy)                                                                               |
-|<img src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Logo_h2.svg/1280px-Logo_h2.svg.png" height="200" title="Magdeburg-Stendal University of Applied Science"> |
-[Magdeburg-Stendal University of Applied Science](http://www.h2.de)                                                                  |
- <img src="https://www.cd.ovgu.de/cd_media/CD_OVGU/Downloads/Logo_jpg_png_svg_EPS_pdf/Logodownload/OVGU_Logo-download-1-p-1960.jpeg" height="200" title="Otto von Guericke University Magdeburg"> |
-|[Otto von Guericke University Magdeburg](http://www.ovgu.de)|
- <img src="https://cdn.chimpify.net/5b34fb88a8587269268b457d/2018/07/SWMS_logo.png" height="200" title="SWMS Systemtechnik Ingenieurgesellschaft mbH"> |
-|[SWMS Systemtechnik Ingenieurgesellschaft mbH](https://www.swms.de)|
-
-### Authors
-<p>
-
-<a href="https://orcid.org/0000-0003-2433-9183"><img src="https://orcid.org/assets/vectors/orcid.logo.icon.svg" style="height:15px;width:auto;vertical-align: top;background-color:transparent;"> </a>[Prof. Dr.-Ing. Christian Willberg](mailto::christian.willberg@h2.de)
-
-</p>
+**Partners**
 
 <p>
-
-<a href="https://orcid.org/0000-0002-3006-1520"><img src="https://orcid.org/assets/vectors/orcid.logo.icon.svg"  style="height:15px;width:auto;vertical-align: top;background-color:transparent;"> [M.Sc. Jan-Timo Hesse](mailto::jan-timo.hesse@dlr.de)
-
+  <a href="http://www.dlr.de/sy"><img src="https://raw.githubusercontent.com/PeriHub/PeriLab.jl/main/assets/dlr.jpg" height="60" title="German Aerospace Center"></a>
+  &nbsp;
+  <a href="http://www.h2.de"><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5c/Logo_h2.svg/1280px-Logo_h2.svg.png" height="60" title="Magdeburg-Stendal University of Applied Sciences"></a>
+  &nbsp;
+  <a href="http://www.ovgu.de"><img src="https://www.cd.ovgu.de/cd_media/CD_OVGU/Downloads/Logo_jpg_png_svg_EPS_pdf/Logodownload/OVGU_Logo-download-1-p-1960.jpeg" height="60" title="Otto von Guericke University Magdeburg"></a>
+  &nbsp;
+  <a href="https://www.swms.de"><img src="https://cdn.chimpify.net/5b34fb88a8587269268b457d/2018/07/SWMS_logo.png" height="60" title="SWMS Systemtechnik Ingenieurgesellschaft mbH"></a>
 </p>
 
-## Project status
-`PeriLab` is currently in development.
+**Authors**
+
+- [Prof. Dr.-Ing. Christian Willberg](mailto:christian.willberg@h2.de) ([ORCID](https://orcid.org/0000-0003-2433-9183))
+- [M.Sc. Jan-Timo Hesse](mailto:jan-timo.hesse@dlr.de) ([ORCID](https://orcid.org/0000-0002-3006-1520))
