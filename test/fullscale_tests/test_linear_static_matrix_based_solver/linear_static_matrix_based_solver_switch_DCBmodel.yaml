@@ -72,18 +72,12 @@ PeriLab:
         Type: Rectangular_Plane
   Outputs:
     Output1:
-      Output Frequency: 1
+      Number of Output Steps: 20
       Output Filename: linear_static_matrix_based_solver_switch_DCBmodel
       Output File Type: Exodus
       Output Variables:
-        Damage: true
         Displacements: true
         Forces: true
-        Number of Neighbors: true
-        External_Forces: True
-        External_Displacements: True
-        Strain: True
-        Cauchy Stress: True
   Models:
     Damage Models:
       Damage:

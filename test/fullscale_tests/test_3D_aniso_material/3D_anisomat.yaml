@@ -92,12 +92,6 @@ PeriLab:
       Output File Type: Exodus
       Output Variables:
         Displacements: true
-        Forces: true
-        Damage: true
-        Velocity: true
-        Number of Neighbors: true
-        Strain: true
-        Cauchy Stress: true
   Models:
     Damage Models:
       Damage:

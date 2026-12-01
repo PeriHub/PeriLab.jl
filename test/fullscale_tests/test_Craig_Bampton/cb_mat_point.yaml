@@ -148,8 +148,6 @@ PeriLab:
     Field_Exodus:
       Output File Type: "Exodus"
       Output Filename: "cb_mat_point"
-      Output Frequency: 1
+      Number of Output Steps: 10
       Output Variables:
         Displacements: true
-        Velocity: true
-        Cauchy Stress: true

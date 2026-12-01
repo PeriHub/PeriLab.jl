@@ -374,6 +374,9 @@ run_group(group) = TEST_GROUP in ("all", group)
             @testset "test_3D_aniso_material" begin
                 include("fullscale_tests/test_3D_aniso_material/test_3D_aniso_material.jl")
             end
+            @testset "test_Craig_Bampton" begin
+                include("fullscale_tests/test_Craig_Bampton/test_Craig_Bampton.jl")
+            end
             @testset "test_point_wise_material" begin
                 include("fullscale_tests/test_point_wise_material/test_point_wise_material.jl")
             end
