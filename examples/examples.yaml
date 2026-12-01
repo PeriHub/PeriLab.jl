@@ -86,11 +86,9 @@ Additive:
   decks:
     Zugstab.yaml: dry
 Logo:
-  description: PeriLab lettering, fracture and additive manufacturing
-  prepare: additive_mesh.jl
+  description: PeriLab lettering, fracture
   decks:
     PeriLab.yaml: dry
-    PeriLab_additive.yaml: dry
 FEM_Bar:
   description: FEM bar, standalone and coupled with peridynamics (Arlequin)
   decks:

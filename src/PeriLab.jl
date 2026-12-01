@@ -633,7 +633,7 @@ function run(filename::String;
             # ponytail: the other ranks may be stuck in a collective, so no merge after an error
             if size > 1 && exit_code != 0
                 write_summary(exit_code, error_message, size, t0, result_files, output_dir,
-                              false, silent)
+                              false)
                 # the abort ends the process at once; buffered error messages would be lost
                 flush(stderr)
                 MPI.Abort(comm, exit_code)
@@ -665,7 +665,7 @@ function run(filename::String;
     # a dry run deletes its results
     write_summary(exit_code, error_message, MPI.Comm_size(MPI.COMM_WORLD), t0,
                   dry_run ? nothing : result_files, output_dir,
-                  MPI.Comm_size(MPI.COMM_WORLD) > 1, silent)
+                  MPI.Comm_size(MPI.COMM_WORLD) > 1)
     Logging_Module.restore_stderr()
     global_logger(previous_logger)
     isnothing(unexpected) || throw(unexpected)
@@ -673,13 +673,13 @@ function run(filename::String;
 end
 
 """
-    write_summary(exit_code, error_message, ranks, t0, result_files, output_dir, merged, silent)
+    write_summary(exit_code, error_message, ranks, t0, result_files, output_dir, merged)
 
 The `[Summary]` lines at the end of the log (`Logging_Module.write_summary`); the result
 files are the merged Exodus files in `output_dir` if `merged`.
 """
 function write_summary(exit_code, error_message, ranks, t0, result_files, output_dir,
-                       merged::Bool, silent::Bool)
+                       merged::Bool)
     outputs = String[]
     for f in something(result_files, Dict[])
         push!(outputs,
@@ -693,8 +693,7 @@ function write_summary(exit_code, error_message, ranks, t0, result_files, output
                                                                              "..")),
                                  licensed = loaded_licensed_models(), ranks = ranks,
                                  runtime = time() - t0, outputs = outputs,
-                                 nan_detected = Helpers.NAN_DETECTED[],
-                                 silent = silent)
+                                 nan_detected = Helpers.NAN_DETECTED[])
 end
 
 end # module

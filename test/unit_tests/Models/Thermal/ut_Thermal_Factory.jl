@@ -85,7 +85,7 @@ end
             @test any(first.(PeriLab.ParameterSpec.registered_models(:thermal)) .==
                       "Dummy Licensed Thermal")
             T.post_process_licensed(nothing, ["a.e"])
-            @test Base.invokelatest(getfield, T.Dummy_Thermal, :called) == ["a.e"]
+            @test Base.invokelatest(() -> T.Dummy_Thermal.called) == ["a.e"]
         end
     end
     append!(empty!(T.licensed), saved)

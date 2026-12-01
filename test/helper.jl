@@ -121,9 +121,12 @@ function run_mpi_test(filename, cores, check, folder_name = "")
     command = `$(Base.julia_cmd()) $(folder_name)/$(filename)`
 
     mpiexec() do exe  # MPI wrapper
-        cmd = `$exe -n $cores $command`
-        exit_code = run(cmd).exitcode
-        @test exit_code == 0
+        # the ranks' output (banners, tables, testset summaries) only if the run fails
+        out = IOBuffer()
+        ok = success(pipeline(ignorestatus(`$exe -n $cores $command`); stdout = out,
+                              stderr = out))
+        ok || print(String(take!(out)))
+        @test ok
     end
     if check
         check_test_json(cores)

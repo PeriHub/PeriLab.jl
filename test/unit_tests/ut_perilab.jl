@@ -8,7 +8,7 @@ using Logging
 # using ArgParse: ArgParseError
 
 @testset "ut_print_banner" begin
-    PeriLab.print_banner(false)
+    redirect_stdout(() -> PeriLab.print_banner(false), devnull)
 end
 
 @testset "ut_parse_commandline" begin

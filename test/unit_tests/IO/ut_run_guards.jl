@@ -29,7 +29,7 @@ end
         RG_LM.write_summary(; status = "aborted", error = "a \"b\"\nsecond line",
                             commit = "abc", licensed = ["M1", "M2"], ranks = 2,
                             runtime = 1.3, outputs = ["x.e", "y.csv"],
-                            nan_detected = true, silent = true)
+                            nan_detected = true)
         RG_LM.restore_stderr()
         global_logger(previous)
         lines = readlines(RG_LM.get_log_file())

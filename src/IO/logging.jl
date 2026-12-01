@@ -282,10 +282,10 @@ function git_commit(repo_path::AbstractString)
 end
 
 """
-    write_summary(; status, error, commit, licensed, ranks, runtime, outputs, nan_detected, silent)
+    write_summary(; status, error, commit, licensed, ranks, runtime, outputs, nan_detected)
 
-Writes the machine-readable run summary as the last lines of the log (and the console
-unless `silent`), also after an abort:
+Writes the machine-readable run summary as the last lines of the log file (not the console),
+also after an abort:
 
     [Summary] status=completed|aborted error="<first error line>"
     [Summary] commit=<sha>[-dirty] licensed_modules=<names> ranks=<n> nodes=<n>
@@ -294,7 +294,7 @@ unless `silent`), also after an abort:
 """
 function write_summary(; status::String, error::AbstractString = "", commit::String,
                        licensed::Vector{String}, ranks::Int64, runtime::Float64,
-                       outputs::Vector{String}, nan_detected::Bool, silent::Bool)
+                       outputs::Vector{String}, nan_detected::Bool)
     isnothing(log_stream) && return # MPI ranks without a log
     s = RUN_STATS
     message = replace(first(split(strip(error), '\n'; limit = 2)), '"' => '\'')
@@ -305,10 +305,8 @@ function write_summary(; status::String, error::AbstractString = "", commit::Str
                  get(s, "steps", 0), isfinite(dt_min) ? dt_min : 0.0,
                  get(s, "dt_max", 0.0), runtime, get(s, "warnings", 0), nan_detected),
         "[Summary] outputs=$(join(outputs, ','))"]
-    for io in (silent ? (log_stream,) : (log_stream, stdout))
-        foreach(line -> println(io, line), lines)
-        flush(io)
-    end
+    foreach(line -> println(log_stream, line), lines)
+    flush(log_stream)
 end
 
 function get_current_git_info(repo_path::AbstractString, rank::Int64)

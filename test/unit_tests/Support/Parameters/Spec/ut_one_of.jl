@@ -41,7 +41,7 @@ function with_ut_drives(f)
     end
 end
 
-ut_messages(ctx) = [(e.path, e.message) for e in ctx.errors]
+one_of_messages(ctx) = [(e.path, e.message) for e in ctx.errors]
 
 @testset "one_of selects the registered sub-section" begin
     with_ut_drives() do
@@ -61,14 +61,14 @@ end
     with_ut_drives() do
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0))
         @test t === nothing
-        @test ut_messages(ctx) == [("Trip", "one ut drive is required: Boat, Car")]
+        @test one_of_messages(ctx) == [("Trip", "one ut drive is required: Boat, Car")]
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0, "Car" => Dict{String,Any}(),
                                           "Boat" => Dict{String,Any}("Depth" => 1.0)))
-        @test ut_messages(ctx) ==
+        @test one_of_messages(ctx) ==
               [("Trip", "only one ut drive may be given, found: Boat, Car")]
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0, "Cart" => Dict{String,Any}()))
-        @test ("Trip", "one ut drive is required: Boat, Car") in ut_messages(ctx)
-        @test ("Trip.Cart", "unknown key — did you mean \"Car\"?") in ut_messages(ctx)
+        @test ("Trip", "one ut drive is required: Boat, Car") in one_of_messages(ctx)
+        @test ("Trip.Cart", "unknown key — did you mean \"Car\"?") in one_of_messages(ctx)
     end
 end
 
@@ -76,8 +76,8 @@ end
     with_ut_drives() do
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0, "car" => Dict{String,Any}()))
         @test t === nothing
-        @test ("Trip", "one ut drive is required: Boat, Car") in ut_messages(ctx)
-        @test ("Trip.car", "unknown key — did you mean \"Car\"?") in ut_messages(ctx)
+        @test ("Trip", "one ut drive is required: Boat, Car") in one_of_messages(ctx)
+        @test ("Trip.car", "unknown key — did you mean \"Car\"?") in one_of_messages(ctx)
     end
 end
 
@@ -92,7 +92,7 @@ end
     with_ut_drives() do
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0, "Car" => true))
         @test t === nothing
-        @test ut_messages(ctx) ==
+        @test one_of_messages(ctx) ==
               [("Trip.Car", "expected a section of `key: value` entries, got true")]
     end
 end
@@ -100,10 +100,10 @@ end
 @testset "one_of: nested errors" begin
     with_ut_drives() do
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0, "Boat" => Dict{String,Any}()))
-        @test ut_messages(ctx) == [("Trip.Boat.Depth", "missing (required by UTBoat)")]
+        @test one_of_messages(ctx) == [("Trip.Boat.Depth", "missing (required by UTBoat)")]
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0,
                                           "Car" => Dict{String,Any}("Sped" => 1.0)))
-        @test ut_messages(ctx) ==
+        @test one_of_messages(ctx) ==
               [("Trip.Car.Sped", "unknown key — did you mean \"Speed\"?")]
     end
 end
@@ -112,7 +112,7 @@ end
     with_ut_drives() do
         PS.register_unavailable!(:ut_drive, "Plane")
         t, ctx = ut_trip(Dict{String,Any}("Distance" => 3.0, "Plane" => Dict{String,Any}()))
-        @test ut_messages(ctx) ==
+        @test one_of_messages(ctx) ==
               [("Trip.Plane",
                 "ut drive \"Plane\" requires a license that is not available")]
     end

@@ -68,8 +68,9 @@ using LoggingExtras
     #                                     MinLevelLogger{FormatLogger{PeriLab.Logging_Module.var"#8#14"},
     #                                                    Base.CoreLogging.LogLevel}}}
     # @test contains(current_logger().loggers[2].logger.stream.name, "<file test_2.1")
-    PeriLab.Logging_Module.init_logging("test", false, false, 0, 1)
+    PeriLab.Logging_Module.init_logging("test", false, true, 0, 1) # silent: file only
     @test_throws PeriLab.PeriLabError @error "abort test"
+    PeriLab.Logging_Module.restore_stderr()
     @test contains(read(PeriLab.Logging_Module.get_log_file(), String),
                    "[Error] abort test")
     global_logger(previous_logger)

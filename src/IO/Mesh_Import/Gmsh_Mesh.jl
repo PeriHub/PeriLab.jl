@@ -45,6 +45,7 @@ Reads a Gmsh mesh file and returns the mesh data as a DataFrame.
 """
 function read_mesh(input::PeriLabInput, filename::String)
     gmsh.initialize()
+    gmsh.option.setNumber("General.Terminal", 0) # its Info lines bypass the log
 
     gmsh.open(filename)
 

@@ -9,6 +9,9 @@ using Logging
 using MPI
 import PeriLab
 Logging.disable_logging(Logging.Warn)
+# the expected error messages of @test_throws tests would look like failures; @test_logs
+# and PeriLab.run install their own loggers
+global_logger(NullLogger())
 
 include("helper.jl")
 
