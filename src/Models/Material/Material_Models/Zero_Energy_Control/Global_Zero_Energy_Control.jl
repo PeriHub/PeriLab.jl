@@ -57,7 +57,8 @@ function init_model(nodes::AbstractVector{Int64}, material)
     # every step. "Material Gradient" stays in material coordinates (the correspondence
     # material rotates around the stress computation and reads it).
     C = Data_Manager.get_field("Material Gradient")::NodeTensorField{Float64}
-    angles = Data_Manager.get_field("Angles")::NodeVectorField{Float64}
+    # a 2D mesh with an Angles column has one angle per node (a vector), 3D three
+    angles = Data_Manager.get_field("Angles")::AbstractArray{Float64}
     C_rot = Data_Manager.create_constant_node_tensor_field("Zero Energy Material Gradient",
                                                            Float64, nvoigt)
     rotate_voigt!(nodes, dof, C, angles, C_rot)

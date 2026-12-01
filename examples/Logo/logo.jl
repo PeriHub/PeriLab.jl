@@ -11,7 +11,7 @@ function write_mesh()
     additive = false
 
     # Create or open the file for writing
-    filename = "PeriLab.txt"
+    filename = additive ? "PeriLab_additive.txt" : "PeriLab.txt"
     file = open(filename, "w")
     if !additive
         node_set_file1 = open("ns_PeriLab_1.txt", "w")

@@ -460,5 +460,7 @@ PeriLab:
     Final Time: 2.0e-05
     Initial Time: 0.0
     Verlet:
-      Safety Factor: 0.95
+      # the automatic time step is ~2x too large for these anisotropic correspondence
+      # materials: with 0.95 the run becomes unstable after ~20 steps
+      Safety Factor: 0.5
       Numerical Damping: 5.0e-05

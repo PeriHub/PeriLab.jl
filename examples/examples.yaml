@@ -50,7 +50,9 @@ Dogbone:
     Dogbone_plastic_corr.yaml: dry
     Dogbone_plastic_corr_static.yaml: dry
   broken:
-    Dogbone_plastic_corr_static.yaml: Static solver does not converge in step 1 (scaled residual 1.1e-5)
+    Dogbone_plastic_corr_static.yaml: >-
+      Static solver does not converge for bond-associated correspondence (step 1: scaled residual
+      1.1e-5; more iterations diverge, without Linear Start Value step 2 fails, scaling = E gives NaN)
 Compact_Tension:
   description: Compact tension specimen with crack growth
   decks:
@@ -70,9 +72,7 @@ unified_bond_based:
 Undulations:
   description: Composite laminate with fibre undulations
   decks:
-    Smetana.yaml: dry
-  broken:
-    Smetana.yaml: "TypeError in setup: expected Matrix{Float64}, got Vector{Float64}"
+    Smetana.yaml: full
 Contact:
   description: Penalty contact between two bodies
   decks:
@@ -87,11 +87,10 @@ Additive:
     Zugstab.yaml: dry
 Logo:
   description: PeriLab lettering, fracture and additive manufacturing
+  prepare: additive_mesh.jl
   decks:
     PeriLab.yaml: dry
     PeriLab_additive.yaml: dry
-  broken:
-    PeriLab_additive.yaml: Block with ID 3 of the mesh is not defined in the deck
 FEM_Bar:
   description: FEM bar, standalone and coupled with peridynamics (Arlequin)
   decks:
