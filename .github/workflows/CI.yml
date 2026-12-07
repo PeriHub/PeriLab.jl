@@ -104,6 +104,6 @@ jobs:
         run: |
           # log memory/disk every 30 s so an OOM kill shows up in the log
           (while true; do free -m | awk 'NR==2{m=$3"/"$2} NR==3{print "mem used MB:",m,"swap used MB:",$3}'; df -h / | tail -1; sleep 30; done) &
-          docker build -t perihub/perilab:nightly .
+          docker build --build-arg PERILAB_COMMIT=$(git rev-parse --short=9 HEAD) -t perihub/perilab:nightly .
       - name: Publish to Registry
         run: docker push perihub/perilab:nightly
