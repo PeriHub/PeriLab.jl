@@ -3,7 +3,7 @@
 Welcome to the PeriLab documentation!
 
 This resource aims to teach you everything you need to know to get up and
-running with tabular data manipulation using the PeriLab.jl package.
+running with peridynamic simulations using the PeriLab.jl package.
 
 
 ## What is PeriLab.jl?
@@ -11,15 +11,15 @@ running with tabular data manipulation using the PeriLab.jl package.
 
 PeriLab.jl provides a Peridynamics [BobaruF2016](@cite) simulation core based on the material point method (MPM) [BeuthL2012](@cite).
 
-It's design and functionality are similar to those of Peridigm  [LittlewoodDJ2023](@cite) and several extenions [WillbergC2019](@cite), [WillbergC2023](@cite), [HesseJA2023](@cite).
+Its design and functionality are similar to those of Peridigm [LittlewoodDJ2023](@cite) and several extensions [WillbergC2019](@cite), [WillbergC2023](@cite), [HesseJA2023](@cite).
 
 !!! tip "PeriLab Project"
     The PeriLab project is built on collaboration and aims to make the world a better place. There is no space here for bullies, racists, or fascists. Groups that actively oppose progress and a better future are not welcome.
 
 ## PeriLab.jl and the Peridynamics Ecosystem
-Mesh-free particle-based methods are mostly used for the numerical approximation of peridynamics equations. [WillbergC2024](@cite) provides an overview of current Peridynamics software developments. In addition to this, many local research groups are also developing their software. Most of the listed tools are problem-specific or developed by a single person. The most sophisticated software tools are EMU and Peridigm. EMU is not open source, but researchers can request the code. However, due to the code developments at the Sandia National labs and the rules of development, the code is officially not usable because the rules violate the "Treaty on the Non-Proliferation of Nuclear Weapons".
+Mesh-free particle-based methods are mostly used for the numerical approximation of peridynamics equations. [WillbergC2024](@cite) provides an overview of current Peridynamics software developments. In addition to this, many local research groups are also developing their software. Most of the listed tools are problem-specific or developed by a single person. The most sophisticated software tools are EMU and Peridigm. EMU is not open source; its distribution is restricted by Sandia National Laboratories, so it is not generally available to researchers.
 
-Peridigm is an open-source tool that can be used for large-scale problems. It includes multiple material laws, simple damage models. Peridigm is usable under a BSD license. Currently, there is some irregular development ongoing. It provides multiple ways of model input and provides Paraview readable output. The whole code allows the analysis of large-scale problems. A lot of research has been performed utilizing the software.
+Peridigm is an open-source tool that can be used for large-scale problems. It includes multiple material laws and simple damage models. Peridigm is usable under a BSD license. Development is irregular. It provides multiple ways of model input and provides Paraview readable output. The whole code allows the analysis of large-scale problems. A lot of research has been performed utilizing the software.
 
 ```mermaid
 sankey-beta
@@ -40,10 +40,10 @@ Moreover, the program is only partially maintained. This results in valuable res
 
 ```mermaid
 quadrantChart
-    x-axis Low Functionalty --> High Functionalty
+    x-axis Low Functionality --> High Functionality
     y-axis Hard to use --> Simple to use
     Peridigm: [0.85, 0.2]
-    PeriLab: [0.75, 0.8]
+    PeriLab: [0.9, 0.85]
     EMU: [0.95, 0.1]
     PeriPy: [0.2, 0.7]
     Peridynamics.jl: [0.7, 0.6]
@@ -53,14 +53,38 @@ quadrantChart
     Relation-Based Software: [0.4, 0.25]
     BB_PD: [0.2, 0.50]
     PeriDEM: [0.13, 0.3]
+    CabanaPD: [0.5, 0.35]
+    MOOSE Peridynamics: [0.6, 0.4]
+    NLMech: [0.3, 0.15]
+    PeriFast: [0.25, 0.8]
+    LS-DYNA: [0.45, 0.65]
 ```
 
+
+## Why should I use PeriLab?
+
+**If you already work with peridynamics**
+
+- **All formulations in one code**: bond-based, bond-associated, ordinary and non-ordinary (correspondence) state-based. Compare them on the same mesh with the same input deck.
+- **New models without a build system**: a material or damage model is one Julia file that follows a template and registers itself. No C++, no CMake, no recompiling the whole code.
+- **Multiphysics in the same run**: mechanics, damage, contact, heat transfer, thermal expansion, degradation and additive manufacturing are combined in the input deck.
+- **From laptop to cluster**: the same deck runs serial, with threads, or under MPI.
+- **Reproducible input**: every key of the input deck is declared with type, default and range; all problems are reported before the run starts.
+
+**If you come from the finite element method**
+
+- **Use your meshes**: Abaqus and Gmsh meshes are imported; results are written as Exodus II for ParaView.
+- **Use your material models**: Abaqus UMAT, VUMAT and HETVAL subroutines work as PeriLab models, and correspondence formulations take classical constitutive laws.
+- **Peridynamics only where it is needed**: FEM/PD coupling (Arlequin) keeps peridynamics in the region where cracks grow, and Guyan or Craig-Bampton model reduction condenses linear regions.
+- **Familiar solvers**: explicit Verlet, static, Newmark and matrix-based solvers; a fallback solver takes over steps that fail, and steps can switch solvers in one simulation.
+
+PeriLab is open source under the BSD license and tested in continuous integration against reference results.
 
 ## Questions?
 
 If there is something you expect PeriLab to be capable of, but
-cannot figure out how to do, please reach out with questions in Domains/Data on
-[Discourse](https://github.com/PeriHub/PeriLab.jl/discussions).
+cannot figure out how to do, please reach out with questions in
+[GitHub Discussions](https://github.com/PeriHub/PeriLab.jl/discussions).
 
 Please report bugs by
 [opening an issue](https://github.com/PeriHub/PeriLab.jl/issues/new/choose).
@@ -73,8 +97,8 @@ Please review [PeriLab contributing
 guidelines](https://github.com/PeriHub/PeriLab.jl/blob/main/CONTRIBUTING.md)
 before submitting your first PR!
 
-Information on specific versions can be found on the [Release
-page](https://github.com/PeriHub/PeriLab.jl/blob/main/CHANGELOG.md).
+Information on specific versions can be found in the
+[Changelog](https://github.com/PeriHub/PeriLab.jl/blob/main/CHANGELOG.md).
 
 ## Package Manual
 
@@ -91,4 +115,4 @@ loading the PeriLab.jl package with `using PeriLab`) types and functions
 are considered a part of the public API of the PeriLab.jl package. In general
 all such objects are documented in this manual (in case some documentation is
 missing please kindly report an issue
-[here](https://github.com/PeriHub/PeriLab.jl/-/issues/new)).
+[here](https://github.com/PeriHub/PeriLab.jl/issues/new/choose)).
