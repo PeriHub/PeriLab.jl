@@ -11,6 +11,7 @@ MIT licensed GcodeParser.jl project (https://github.com/janvorisek/GcodeParser.j
 module Gcode_Mesh
 
 using LinearAlgebra
+using Statistics: median
 using Rotations
 using CSV, DataFrames
 using ...IO: csv_reader
@@ -22,6 +23,7 @@ using ....InputDeck: PeriLabInput, gcode_block_ids
 
 export mesh_import_name
 export read_mesh
+export inspect_toolpath
 
 """
     mesh_import_name()
@@ -113,8 +115,14 @@ function parseFile(path::String, callbacks::Dict{String,Function}, dataObject, s
     iter = progress_bar(0, length(lines) - 1, silent)
     for i in iter
         x = lines[i]
+        # 1-based line of the file, as shown in an editor (Source_Line of the mesh)
+        dataObject === nothing || (dataObject["line"] = i)
         if occursin(";", x)
-            if occursin(";Z:", x)
+            if occursin(";WIDTH:", x) # slicer strand width (PrusaSlicer, OrcaSlicer, ...)
+                dataObject === nothing ||
+                    (dataObject["strand_width"] = tryparse(Float64, split(x, ":")[2]))
+                continue
+            elseif occursin(";Z:", x)
                 command = "new_layer"
                 z = parse(Float64, split(x, ":")[2])
                 callbacks[command](dataObject, z)
@@ -136,6 +144,8 @@ function parseFile(path::String, callbacks::Dict{String,Function}, dataObject, s
             end
 
             letter = cmds[1].first
+            dataObject === nothing || lowercase(letter) != "g" ||
+                (dataObject["g_words"] = get(dataObject, "g_words", 0) + 1)
             # Words that are only ever *parameters* to a motion command, never
             # commands themselves. A line consisting only of these (e.g. "B0
             # C0" right after a G1 move, common in modal g-code that doesn't
@@ -166,7 +176,7 @@ function parseFile(path::String, callbacks::Dict{String,Function}, dataObject, s
 end
 
 function write_mesh(gcode_file, commands_dict,
-                    silent = false, pd_mesh = Dict())
+                    silent = false, pd_mesh = Dict(); record = nothing)
 
     # create any data object
     # it will be passed as a second parameter to your callbacks
@@ -199,6 +209,9 @@ function write_mesh(gcode_file, commands_dict,
     myPrinter["finsihed"] = false
     myPrinter["layer_points"] = Matrix{Int}(undef, 0, 3)
     myPrinter["up_vector"] = [0, 0, 1]
+    # record(dataobject, sx, sy, sz, ex, ey, ez) gets the printed segments instead of the mesh
+    myPrinter["record"] = record
+    myPrinter["strand_width"] = nothing
 
     # Setup a dictionary of callbacks for specified commands
     callbacks = Dict{String,Function}()
@@ -231,7 +244,7 @@ function write_mesh(gcode_file, commands_dict,
     # parse g-code file and simulate print using our own callbacks and data object
     parseFile(gcode_file, callbacks, myPrinter, silent)
 
-    return
+    return myPrinter
 end
 
 # ---------------------------------------------------------------------------
@@ -366,6 +379,8 @@ guard now behave identically for lines and arcs.
 """
 function deposit_mesh_points!(dataobject, sx::Number, sy::Number, sz::Number,
                               ex::Number, ey::Number, ez::Number)
+    record = get(dataobject, "record", nothing)
+    record === nothing || return record(dataobject, sx, sy, sz, ex, ey, ez)
     pd_mesh = dataobject["pd_mesh"]
 
     pd_mesh["start_point"][1] = sx
@@ -461,7 +476,8 @@ function deposit_mesh_points!(dataobject, sx::Number, sy::Number, sz::Number,
                       pitch * 180 / pi,
                       yaw * 180 / pi,
                       pd_mesh["extent"]...,
-                      pd_mesh["layer"]
+                      pd_mesh["layer"],
+                      get(dataobject, "line", 0)
                   ])
         end
     end
@@ -835,7 +851,8 @@ function new_pd_mesh(sampling, width, height, nw, nh, blocks)
                                    Extent_x = Float64[],
                                    Extent_y = Float64[],
                                    Extent_z = Float64[],
-                                   Layer = Int64[])
+                                   Layer = Int64[],
+                                   Source_Line = Int64[])
     pd_mesh["layer"] = 0
     pd_mesh["layer_z"] = -Inf
     pd_mesh["dir"] = zeros(3)
@@ -914,6 +931,167 @@ function read_mesh(input::PeriLabInput, filename::String)
     @info "Finished reading mesh data"
 
     return pd_mesh["mesh_df"]
+end
+
+const INSPECT_MAX_POINTS = 20_000
+
+"""
+    ToolpathRecord()
+
+Collects the printed segments for `inspect_toolpath`: pass it as `dataobject["record"]` and
+`deposit_mesh_points!` hands it each segment instead of meshing. A polyline ends at a gap or
+where `dataobject["layer"]` (set by importers with explicit layers, e.g. Kuka) changes.
+"""
+mutable struct ToolpathRecord
+    polylines::Vector{Vector{Vector{Float64}}}
+    tags::Vector{Union{Nothing,Int}}
+    widths::Vector{Float64}
+    path_length::Float64
+    print_time::Float64
+end
+ToolpathRecord() = ToolpathRecord([], [], Float64[], 0.0, 0.0)
+
+function (r::ToolpathRecord)(dataobject, sx, sy, sz, ex, ey, ez)
+    start = Float64[sx, sy, sz]
+    tag = get(dataobject, "layer", nothing)
+    if isempty(r.polylines) || norm(last(r.polylines)[end] - start) > 1e-9 ||
+       last(r.tags) != tag
+        push!(r.polylines, [start])
+        push!(r.tags, tag)
+    end
+    push!(last(r.polylines), Float64[ex, ey, ez])
+    r.path_length += norm(last(r.polylines)[end] - start)
+    r.print_time = dataobject["time"]
+    w = get(dataobject, "strand_width", nothing)
+    w === nothing || push!(r.widths, w)
+    return
+end
+
+"""
+    inspect_toolpath(path; start_command = nothing, stop_command = nothing,
+                     end_command = nothing)::Dict{String,Any}
+
+Facts about a G-code program without meshing it (`PeriLab --inspect`): runs the importer's
+parser (same clock, Start/Stop/End commands and arcs as `write_mesh`) and collects the
+extruding moves, see `summarize_toolpath`. Throws if the file has no G0/G1/G2/G3 word at all.
+"""
+function inspect_toolpath(path::String; start_command = nothing, stop_command = nothing,
+                          end_command = nothing)::Dict{String,Any}
+    record = ToolpathRecord()
+    # arcs are recorded as chords of about 1 mm; new_layer needs the pd_mesh keys
+    pd_mesh = Dict{String,Any}("sampling" => 1.0, "remaining_distance" => 0.0)
+    commands = Dict{String,Any}("Start" => start_command, "Stop" => stop_command,
+                                "End" => end_command)
+    printer = try
+        write_mesh(path, commands, true, pd_mesh; record = record)
+    catch e
+        error("Cannot read $(basename(path)) as a G-code program: $(sprint(showerror, e))")
+    end
+    get(printer, "g_words", 0) == 0 &&
+        error("No G0/G1/G2/G3 move found in $(basename(path)), is it a G-code program?")
+    return summarize_toolpath(record)
+end
+
+"""
+    summarize_toolpath(record::ToolpathRecord)::Dict{String,Any}
+
+The `inspect_toolpath` result. Keys: `layer_heights` (`dominant`/`min`/`max` Z step between
+layers, the first layer counted from Z = 0), `layer_count`, `strand_width_hint` (median of
+the slicer `;WIDTH:` comments of the extruding moves, `nothing` without them),
+`path_length`, `print_time` (clock at the end of the last extruding move, s), `bbox`
+(`min`/`max`) and `paths` (per layer polylines, at most $INSPECT_MAX_POINTS points in total).
+Without explicit layers a new layer starts where the path rises more than half the dominant
+Z step, like `Layer` of the mesh.
+"""
+function summarize_toolpath(record::ToolpathRecord)::Dict{String,Any}
+    polylines = record.polylines
+    points = reduce(vcat, polylines; init = Vector{Float64}[])
+    # Z steps: positive rises between consecutive printed points, from the bed (Z = 0) on;
+    # rises below 0.01 are the slope of non-planar / spiral vase paths, not layer steps
+    # ponytail: 0.01 assumes mm (as the deck lengths of Gcode/Kuka)
+    zs = [0.0; getindex.(points, 3)]
+    rises = [round(dz; digits = 6) for dz in diff(zs) if dz > 0.01]
+    counts = Dict{Float64,Int}()
+    for h in rises
+        counts[h] = get(counts, h, 0) + 1
+    end
+    dominant = isempty(counts) ? 0.0 : argmax(h -> (counts[h], -h), keys(counts))
+    steps = filter(>(dominant / 2), rises)
+
+    paths = Dict{String,Any}[]
+    if !isempty(record.tags) && all(!isnothing, record.tags)
+        # explicit layers of the importer
+        for (polyline, tag) in zip(polylines, record.tags)
+            push!(paths, Dict{String,Any}("layer" => tag, "points" => polyline))
+        end
+        layer_count = length(unique(record.tags))
+    else
+        # layer of every point (rule of deposit_mesh_points!), polylines split at layer changes
+        layer, layer_z = 0, -Inf
+        for polyline in polylines, (i, p) in enumerate(polyline)
+            new_layer = p[3] > layer_z + dominant / 2
+            if new_layer
+                layer, layer_z = layer + 1, p[3]
+            end
+            if i == 1 || new_layer
+                # a layer change inside a polyline keeps the connecting segment in the new layer
+                push!(paths,
+                      Dict{String,Any}("layer" => layer,
+                                       "points" => i == 1 ? [p] : [polyline[i - 1], p]))
+            else
+                push!(paths[end]["points"], p)
+            end
+        end
+        layer_count = layer
+    end
+    decimate_paths!(paths, INSPECT_MAX_POINTS)
+
+    empty = isempty(points)
+    return Dict{String,Any}("layer_heights" => Dict("dominant" => dominant,
+                                 "min" => isempty(steps) ? 0.0 :
+                                          minimum(steps),
+                                 "max" => isempty(steps) ? 0.0 :
+                                          maximum(steps)),
+                            "layer_count" => layer_count,
+                            "strand_width_hint" =>
+                                isempty(record.widths) ? nothing :
+                                median(record.widths),
+                            "path_length" => record.path_length,
+                            "print_time" => record.print_time,
+                            "bbox" => Dict("min" =>
+                                     empty ? zeros(3) :
+                                     reduce((a, b) -> min.(a, b), points),
+                                 "max" =>
+                                     empty ? zeros(3) :
+                                     reduce((a, b) -> max.(a, b), points)),
+                            "paths" => paths)
+end
+
+"""
+    decimate_paths!(paths, max_points)
+
+Drops points evenly until all polylines together have at most `max_points` points, keeping
+the first and last point of each polyline (and every n-th polyline only, if their end
+points alone are too many).
+"""
+function decimate_paths!(paths, max_points)
+    total = sum(p -> length(p["points"]), paths; init = 0)
+    total <= max_points && return paths
+    if 2 * length(paths) >= max_points
+        keepat!(paths, 1:cld(2 * length(paths), max_points):length(paths))
+        for p in paths
+            p["points"] = unique([first(p["points"]), last(p["points"])])
+        end
+        return paths
+    end
+    inner = total - sum(p -> min(length(p["points"]), 2), paths)
+    stride = cld(inner, max_points - 2 * length(paths))
+    for p in paths
+        pts = p["points"]
+        length(pts) <= 2 && continue
+        p["points"] = [pts[1]; pts[(1 + stride):stride:(end - 1)]; pts[end]]
+    end
+    return paths
 end
 
 end # module Gcode_Mesh

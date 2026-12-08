@@ -15,6 +15,7 @@ with:
     GET  /jobs/{id}/files/{path}     (download a result file)
     GET  /schema                   (JSON Schema of the input deck)
     POST /validate                 (dry run: validate a deck without running it)
+    POST /inspect                  (facts about a toolpath program: layers, print time, paths)
 
 Shared memory: MPI ranks on one host communicate through /dev/shm. Docker's default of
 64 MB is exhausted by a few parallel 16-rank jobs (the ranks die with SIGBUS), so start the
@@ -297,6 +298,55 @@ async def validate(
             "estimates": estimates,
             "summary": parse_summary(logs[-1]) if logs else None,
         }
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+INSPECT_TYPES = {"Gcode", "Kuka"}
+
+
+@app.post("/inspect", operation_id="inspect", summary="Inspect a toolpath program")
+async def inspect(
+    program: UploadFile = File(..., description="Toolpath program (G-code or KUKA KRL)"),
+    type: str = Form(default="Gcode", description="Toolpath type: Gcode or Kuka (licensed)"),
+    start_command: Optional[str] = Form(default=None, description="Start Command as in the deck"),
+    stop_command: Optional[str] = Form(default=None, description="Stop Command as in the deck"),
+    end_command: Optional[str] = Form(default=None, description="End Command as in the deck"),
+):
+    """Runs ``PeriLab --inspect`` on the program in a scratch folder and returns its JSON:
+    layer_heights, layer_count, strand_width_hint, path_length, print_time, bbox, paths.
+    400 with PeriLab's error text if the program can't be read; nothing is kept."""
+    if type not in INSPECT_TYPES:
+        raise HTTPException(status_code=400,
+                            detail=f"type must be one of {sorted(INSPECT_TYPES)}, not {type!r}")
+    try:
+        name = _safe_relative_path(program.filename or "")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    work = Path(tempfile.mkdtemp(prefix="inspect_", dir=JOBS_DIR))
+    try:
+        path = work / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(await program.read())
+        # --key=value: a command starting with '-' is not taken for a flag
+        cmd = [PERILAB_BIN, f"--inspect={name}", f"--type={type}"]
+        for key, value in (("start_command", start_command), ("stop_command", stop_command),
+                           ("end_command", end_command)):
+            if value:
+                cmd.append(f"--{key}={value}")
+        try:
+            result = await asyncio.to_thread(subprocess.run, cmd, cwd=work, capture_output=True,
+                                             text=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(status_code=504, detail="PeriLab --inspect timed out (600 s)")
+        lines = result.stdout.strip().splitlines()
+        if result.returncode != 0 or not lines:
+            detail = result.stderr.strip() or result.stdout.strip() or "PeriLab --inspect failed"
+            raise HTTPException(status_code=400, detail=detail)
+        try:
+            return json.loads(lines[-1])
+        except json.JSONDecodeError as e:
+            raise HTTPException(status_code=400, detail=f"unexpected PeriLab output: {e}") from e
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

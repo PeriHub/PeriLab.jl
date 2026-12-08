@@ -78,3 +78,62 @@ end
     df = gcode_mesh(["G0 X0 Y0 Z0.2 F600", "G1 X3 Y0 E1", "G0 Z0.3", "G1 X6 Y0 E1"])
     @test all(==(1), df.Layer)
 end
+
+@testset "ut_gcode_source_line" begin
+    # line 1 travel, line 2 prints along x, line 3 along y
+    df = gcode_mesh(["G0 X0 Y0 Z0.2 F600", "G1 X3 Y0 E1", "G1 X3 Y3 E2"])
+    @test "Source_Line" in names(df)
+    @test all(==(2), df.Source_Line[df.y .< 1e-9])
+    @test all(==(3), df.Source_Line[df.y .> 0.5])
+    # comment lines count: the move after them keeps its real line number
+    df = gcode_mesh(["; header", "G0 X0 Y0 Z0.2 F600", "G1 X3 Y0 E1"])
+    @test all(==(3), df.Source_Line)
+end
+
+@testset "ut_gcode_inspect" begin
+    file = tempname() * ".gcode"
+    write(file,
+          join(["G0 X0 Y0 Z0.2 F600", ";WIDTH:0.45", "G1 X10 Y0 E1", "G1 X10 Y10 E2",
+                   "G0 X0 Y0 Z0.4", ";WIDTH:0.45", "G1 X10 Y0 E3"], "\n"))
+    info = Gcode_Mesh.inspect_toolpath(file)
+    @test info["layer_count"] == 2
+    @test isapprox(info["layer_heights"]["dominant"], 0.2; atol = 1e-9)
+    @test isapprox(info["path_length"], 30.0; atol = 1e-6)
+    @test isapprox(info["strand_width_hint"], 0.45)
+    @test info["bbox"]["max"] ≈ [10.0, 10.0, 0.4]
+    @test isapprox(info["print_time"],
+                   maximum(gcode_mesh(readlines(file)).Activation_Time);
+                   rtol = 0.05)
+    @test length(info["paths"]) == 2
+    # no slicer comments -> no width guess
+    write(file, "G0 X0 Y0 Z0.2 F600\nG1 X10 Y0 E1")
+    @test Gcode_Mesh.inspect_toolpath(file)["strand_width_hint"] === nothing
+    # only travel -> empty, no abort
+    write(file, "G0 X0 Y0 Z0.2 F600\nG0 X10 Y0")
+    info = Gcode_Mesh.inspect_toolpath(file)
+    @test info["layer_count"] == 0 && info["path_length"] == 0.0 && isempty(info["paths"])
+    # decimation cap
+    write(file,
+          join(["G0 X0 Y0 Z0.2 F600";
+                ["G1 X$(i % 2 * 10) Y$(i * 0.01) E$i" for i in 1:50_000]], "\n"))
+    @test sum(length(p["points"]) for p in Gcode_Mesh.inspect_toolpath(file)["paths"]) <=
+          20_000
+    rm(file)
+end
+
+@testset "ut_gcode_inspect_vase" begin
+    # spiral vase: Z rises continuously (0.2 per turn, 200 segments per turn, 10 turns)
+    file = tempname() * ".gcode"
+    moves = ["G1 X$(10cos(2pi*k/200)) Y$(10sin(2pi*k/200)) Z$(0.2 + 0.2k/200) E$k"
+             for k in 1:2000]
+    write(file, join(["G0 X10 Y0 Z0.2 F600"; moves], "\n"))
+    info = Gcode_Mesh.inspect_toolpath(file)
+    @test isapprox(info["layer_heights"]["dominant"], 0.2; atol = 1e-9)
+    @test info["layer_count"] <= 25 # half-step rule as the mesh Layer: ~2 per turn, not 2000
+    rm(file)
+    # exactly 2 end points per polyline at the cap must not divide by zero
+    paths = [Dict{String,Any}("layer" => 1, "points" => [rand(3) for _ in 1:3])
+             for _ in 1:10_000]
+    Gcode_Mesh.decimate_paths!(paths, 20_000)
+    @test sum(length(p["points"]) for p in paths) <= 20_000
+end

@@ -178,6 +178,22 @@ function parse_commandline(ARGS)
         "--version"
         help = "print the PeriLab version, commit and loaded licensed modules and exit"
         action = :store_true
+        "--inspect"
+        help = "print facts about a toolpath program (layers, path length, print time, paths) as JSON and exit"
+        arg_type = String
+        "--type"
+        help = "toolpath type for --inspect: Gcode or Kuka"
+        arg_type = String
+        default = "Gcode"
+        "--start_command"
+        help = "Start Command for --inspect (as in the Gcode section)"
+        arg_type = String
+        "--stop_command"
+        help = "Stop Command for --inspect"
+        arg_type = String
+        "--end_command"
+        help = "End Command for --inspect"
+        arg_type = String
         "filenames"
         nargs = '*'
         help = "filenames"
@@ -195,6 +211,23 @@ Used by `PeriLab --json_schema` and the API's `GET /schema`.
 """
 function print_json_schema(io::Base.IO = stdout)
     JSON.json(io, to_json_schema(InputDeck.PeriLabInput))
+    println(io)
+end
+
+"""
+    inspect_toolpath(path, type; start_command, stop_command, end_command)
+
+Facts about the toolpath program `path` of `type` (`Gcode`, licensed `Kuka`) without meshing,
+see `Gcode_Mesh.inspect_toolpath`. Used by `PeriLab --inspect` and the API's `POST /inspect`.
+"""
+function inspect_toolpath(path, type; kwargs...)
+    IO.Mesh_Import.inspect_toolpath(path, type;
+                                    kwargs...)
+end
+
+"Writes `inspect_toolpath(path, type; kwargs...)` to `io` as one JSON line."
+function print_inspect(io::Base.IO, path, type; kwargs...)
+    JSON.json(io, inspect_toolpath(path, type; kwargs...))
     println(io)
 end
 
@@ -254,6 +287,18 @@ function (@main)(ARGS)
     if parsed_args["json_schema"]
         JSON.json(stdout, parameter_schema())
         println()
+        return 0
+    end
+    if !isnothing(parsed_args["inspect"])
+        try
+            print_inspect(stdout, parsed_args["inspect"], parsed_args["type"];
+                          start_command = parsed_args["start_command"],
+                          stop_command = parsed_args["stop_command"],
+                          end_command = parsed_args["end_command"])
+        catch e
+            println(stderr, sprint(showerror, e))
+            return 1
+        end
         return 0
     end
     MPI.Init()

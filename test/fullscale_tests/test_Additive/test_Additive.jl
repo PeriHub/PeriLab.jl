@@ -10,3 +10,21 @@ cd("fullscale_tests/" * folder_name) do
     run_perilab("additive_gcode", 1, true, folder_name)
     run_perilab("additive_curved", 1, true, folder_name)
 end
+
+# Layer and Source_Line of the Gcode mesh are written as Exodus node variables (PeriHub AM page)
+@testset "additive_gcode_layer" begin
+    cd("fullscale_tests/" * folder_name) do
+        PeriLab.run("additive_gcode_layer.yaml"; silent = true)
+        exo = ExodusDatabase("additive_gcode_layer.e", "r")
+        names = read_names(exo, NodalVariable)
+        @test "Layer" in names
+        @test "Source_Line" in names
+        if "Layer" in names && "Source_Line" in names
+            n = read_number_of_time_steps(exo)
+            @test maximum(read_values(exo, NodalVariable, n, 1, "Layer")) >= 1
+            @test all(>(0), read_values(exo, NodalVariable, n, 1, "Source_Line"))
+        end
+        close(exo)
+        rm("additive_gcode_layer.e")
+    end
+end

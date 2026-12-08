@@ -56,19 +56,7 @@ function read_mesh(input::PeriLabInput, path::String)
     end
 
     type = input.sections.discretization.type
-
-    importer = create_module_specifics(type,
-                                       module_list,
-                                       @__MODULE__,
-                                       "mesh_import_name")
-    if isnothing(importer)
-        # licensed importers (e.g. Kuka) are only fetched when a deck asks for them
-        for m in licensed_modules(@__MODULE__, "MeshImport")
-            m in module_list || push!(module_list, m)
-        end
-        importer = create_module_specifics(type, module_list, @__MODULE__,
-                                           "mesh_import_name")
-    end
+    importer = find_importer(type)
     if isnothing(importer)
         @abort "No mesh importer for type '$type' exists."
         return nothing
@@ -77,6 +65,38 @@ function read_mesh(input::PeriLabInput, path::String)
     @info "Read mesh file $mesh_path using importer $type"
     # invokelatest: a licensed importer was just included, after this call started
     return Base.invokelatest(() -> importer.read_mesh(input, mesh_path))
+end
+
+"""
+    find_importer(type)
+
+The importer module whose `mesh_import_name()` is `type`; licensed importers (e.g. Kuka) are
+only fetched when no built-in one matches. `nothing` if there is none (or no license).
+"""
+function find_importer(type)
+    importer = create_module_specifics(type, module_list, @__MODULE__, "mesh_import_name")
+    isnothing(importer) || return importer
+    for m in licensed_modules(@__MODULE__, "MeshImport")
+        m in module_list || push!(module_list, m)
+    end
+    return create_module_specifics(type, module_list, @__MODULE__, "mesh_import_name")
+end
+
+"""
+    inspect_toolpath(path, type; kwargs...)::Dict{String,Any}
+
+Facts about the toolpath program `path` (see `Gcode_Mesh.inspect_toolpath`) from the
+importer of `type` (`Gcode`, licensed `Kuka`), without meshing. Throws for an unknown type,
+an importer without inspection or a missing license.
+"""
+function inspect_toolpath(path::String, type::String; kwargs...)
+    isfile(path) || error("File $path does not exist")
+    importer = find_importer(type)
+    isnothing(importer) && error("No mesh importer for type '$type' exists.")
+    # invokelatest: a licensed importer may just have been included
+    Base.invokelatest(isdefined, importer, :inspect_toolpath) ||
+        error("Mesh importer '$type' has no toolpath inspection")
+    return Base.invokelatest(() -> importer.inspect_toolpath(path; kwargs...))
 end
 
 end # module Mesh_Import

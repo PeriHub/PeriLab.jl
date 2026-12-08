@@ -16,12 +16,16 @@ end
           Dict("dry_run" => false, "reload" => false, "examples" => false,
                "verbose" => false, "output_dir" => "", "filenames" => [], "silent" => false,
                "debug" => false, "no_strict" => false, "json_schema" => false,
-               "version" => false)
+               "version" => false, "inspect" => nothing, "type" => "Gcode",
+               "start_command" => nothing, "stop_command" => nothing,
+               "end_command" => nothing)
     @test PeriLab.parse_commandline(["Test.yaml", "-r", "-v", "-d", "-s", "-o", "folder"]) ==
           Dict("dry_run" => false, "reload" => true, "examples" => false, "verbose" => true,
                "output_dir" => "folder", "filenames" => ["Test.yaml"], "silent" => true,
                "debug" => true, "no_strict" => false, "json_schema" => false,
-               "version" => false)
+               "version" => false, "inspect" => nothing, "type" => "Gcode",
+               "start_command" => nothing, "stop_command" => nothing,
+               "end_command" => nothing)
 end
 
 @testset "ut_main" begin
@@ -54,4 +58,16 @@ end
     target = PeriLab.copy_example("Newmark", dest)
     @test !any(f -> startswith(f, "test_") && endswith(f, ".jl"), readdir(target))
     rm(dest; recursive = true)
+end
+
+@testset "ut_inspect_cli" begin
+    file = tempname() * ".gcode"
+    write(file, "G0 X0 Y0 Z0.2 F600\nG1 X10 Y0 E1")
+    info = PeriLab.inspect_toolpath(file, "Gcode")
+    @test info["layer_count"] == 1
+    @test_throws Exception PeriLab.inspect_toolpath(file, "Nope")
+    io = IOBuffer()
+    PeriLab.print_inspect(io, file, "Gcode")
+    @test JSON.parse(String(take!(io)))["path_length"] ≈ 10.0
+    rm(file)
 end
