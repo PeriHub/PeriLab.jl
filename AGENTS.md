@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**PeriLab** is a Julia package (v3.0.0) for peridynamic simulations — a non-local continuum mechanics framework. It supports bond-based, bond-associated, ordinary and non-ordinary state-based formulations with multiple material models, damage models, solvers, and multi-physics capabilities. Runs on CPU via MPI for distributed computing.
+**PeriLab** is a Julia package (v3.1.0) for peridynamic simulations — a non-local continuum mechanics framework. It supports bond-based, bond-associated, ordinary and non-ordinary state-based formulations with multiple material models, damage models, solvers, and multi-physics capabilities. Runs on CPU via MPI for distributed computing.
 
 **Requirements:** Julia 1.12+
 

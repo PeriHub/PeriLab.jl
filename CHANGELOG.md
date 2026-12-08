@@ -8,6 +8,20 @@ SPDX-License-Identifier: BSD-3-Clause
 
 All notable changes to this project will be documented in this file.
 
+## [3.1.0] - 2026-12-08
+
+### Added
+
+- Toolpath inspection without meshing: `PeriLab --inspect <file> --type Gcode|Kuka`, API `POST /inspect`
+  (layer heights and count, strand width hint, path length, print time, bounding box, decimated paths)
+- `Source_Line` mesh column / node field: line of the toolpath program that deposited a node;
+  `Layer` and `Source_Line` are written to the Exodus output
+
+### Fixed
+
+- KernelAbstractions compat restricted to 0.9; 0.10 compiles CPU kernels via OpenCL/SPIR-V and the
+  matrix solver kernels fail there
+
 ## [3.0.0] - 2026-12-07
 
 ### Added
