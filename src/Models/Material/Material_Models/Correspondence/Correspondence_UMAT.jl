@@ -11,6 +11,12 @@ import .......ParameterSpec: key_patterns
 using ......PeriLabExceptions: @abort
 using ......Helpers: voigt_to_matrix, matrix_to_voigt, matrix_to_engineering_voigt
 using .....Material_Basis: hooke_matrix
+using ......Helpers: node_tensor
+import ..Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law,
+                             threaded_law
+using ..Fourth_Order_Tensors: voigt_to_tensor4, node_voigt_matrix
+using ..Abaqus_Support
+using Base.Libc.Libdl: dlopen, dlsym
 export fe_support
 export init_model
 export fields_for_local_synchronization
@@ -164,6 +170,10 @@ function init_model(nodes::AbstractVector{Int64}, p::CorrespondenceUMATParams, m
         @abort "Due to old Fortran standards only a name length of 80 is supported"
     end
     _init_umat_fields!(nodes, p.predefined_field_names)
+    register_subroutine!(p.file, file, :umat_)
+    register_material_name!(something(p.umat_material_name, ""))
+    ensure_buffers!(Data_Manager.get_dof(), num_state_vars,
+                    predefined_field_count(p.predefined_field_names))
     scaled = _state_scaled(material)
     DDSDDE = Data_Manager.get_field("Material Gradient")
     dof = Data_Manager.get_dof()
@@ -186,196 +196,175 @@ function _state_scaled(material)
     return (base = material.base, moduli = moduli, hooke_symmetry = material.hooke_symmetry)
 end
 
+############################################################################################
+# law per point
+
+has_point_law(::Type{<:CorrespondenceUMATParams}) = true
+# a user subroutine need not be thread safe
+threaded_law(::Type{<:CorrespondenceUMATParams}) = false
+
+"Buffers of one UMAT call (Abaqus names in the comments); filled per point."
+struct UMATBuffers
+    stress::Vector{Float64}                       # STRESS(NTENS)
+    state_variables::Vector{Float64}              # STATEV(NSTATV)
+    tangent::Matrix{Float64}                      # DDSDDE(NTENS, NTENS)
+    stress_temperature_variation::Vector{Float64} # DDSDDT(NTENS)
+    heat_strain_variation::Vector{Float64}        # DRPLDE(NTENS)
+    strain::Vector{Float64}                       # STRAN(NTENS)
+    strain_increment::Vector{Float64}             # DSTRAN(NTENS)
+    time::Vector{Float64}                         # TIME(2)
+    predefined::Vector{Float64}                   # PREDEF
+    predefined_increment::Vector{Float64}         # DPRED
+    coordinates::Vector{Float64}                  # COORDS(3)
+    rotation::Matrix{Float64}                     # DROT(3, 3)
+    initial_deformation_gradient::Matrix{Float64} # DFGRD0(3, 3)
+    deformation_gradient::Matrix{Float64}         # DFGRD1(3, 3)
+    step::Vector{Int64}                           # JSTEP(4)
+end
+
+function UMATBuffers(dof::Int64, state_variables::Int64, predefined::Int64)
+    ntens = 3 * dof - 3
+    return UMATBuffers(zeros(ntens), zeros(state_variables), zeros(ntens, ntens),
+                       zeros(ntens), zeros(ntens), zeros(ntens), zeros(ntens), zeros(2),
+                       zeros(predefined), zeros(predefined), zeros(3), zeros(3, 3),
+                       zeros(3, 3), zeros(3, 3), zeros(Int64, 4))
+end
+
+# one set for all UMAT blocks: the points are computed serially
+const BUFFERS = Ref(UMATBuffers(2, 1, 1))
+
+"Buffers large enough for `state_variables` and `predefined` values (all UMAT blocks)."
+function ensure_buffers!(dof::Int64, state_variables::Int64, predefined::Int64)
+    current = BUFFERS[]
+    BUFFERS[] = UMATBuffers(dof, max(state_variables, length(current.state_variables)),
+                            max(predefined, length(current.predefined)))
+    return nothing
+end
+
+predefined_field_count(::Nothing) = 1
+predefined_field_count(names::String) = length(split(names, " "))
+
 """
-    compute_stresses(nodes::AbstractVector{Int64}, dof::Int64, p, material, time::Float64, dt::Float64, strain_increment::SubArray, stress_N::SubArray, stress_NP1::SubArray, iID_jID_nID::Tuple=())
+    law_fields(p::CorrespondenceUMATParams, material, time, dt)
 
-Calculates the stresses of the material. This template has to be copied, the file renamed and edited by the user to create a new material. Additional files can be called from here using include and `import .any_module` or `using .any_module`.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: The nodes.
-- `dof::Int64`: Degrees of freedom
-- `p`: The model parameters.
-- `material::BlockMaterial`: The typed block material (base, moduli, symmetry).
-- `time::Float64`: The current time.
-- `dt::Float64`: The current time step.
-- `strainInc::Union{Array{Float64,3},Array{Float64,6}}`: Strain increment.
-- `stress_N::SubArray`: Stress of step N.
-- `stress_NP1::SubArray`: Stress of step N+1.
-- `iID_jID_nID::Tuple=(): (optional) are the index and node id information. The tuple is ordered iID as index of the point,  jID the index of the bond of iID and nID the neighborID.
-# Returns
-- `stress_NP1::SubArray`: updated stresses
-
-Example:
-```julia
-```
+Subroutine, material name, properties, state and energy fields and the buffers of the
+UMAT calls.
 """
-function _umat_stresses!(nodes::AbstractVector{Int64},
-                         dof::Int64,
-                         nstatev::Int64,
-                         nprops::Int64,
-                         cmname::String,
-                         time::Float64,
-                         dt::Float64,
-                         strain_increment::AbstractArray{Float64,3},
-                         stress_N::AbstractArray{Float64,3},
-                         stress_NP1::AbstractArray{Float64,3})
-    # the notation from the Abaqus Fortran subroutine is used.
-    props = Data_Manager.get_field("Properties")
-
-    statev = Data_Manager.get_field("State Variables")
-
-    stress_temp::Vector{Float64} = zeros(Float64, 3 * dof - 3)
-    # DDSDDE = zeros(Float64, 3 * dof - 3, 3 * dof - 3)
-    ## TODO use C_voigt = Data_Manager.get_field("Material Gradient")
-    DDSDDE_iD = Data_Manager.get_field("Material Gradient")
-    #
-    ##
-    SSE = Data_Manager.get_field("Specific Elastic Strain Energy")
-    SPD = Data_Manager.get_field("Specific Plastic Dissipation")
-    SCD = Data_Manager.get_field("Specific Creep Dissipation Energy")
-    RPL = Data_Manager.get_field("Volumetric heat generation per unit time")
-    DDSDDT = Data_Manager.get_field("Variation of the stress increments with respect to the temperature")
-    DRPLDE = Data_Manager.get_field("Variation of RPL with respect to the strain increment")
-    DRPLDT = Data_Manager.get_field("Variation of RPL with respect to the temperature")
-    strain_N = Data_Manager.get_field("Strain", "N")
-    temp = Data_Manager.get_field("Temperature", "N")
-    dtemp = Data_Manager.get_field("Delta Temperature")
-    PREDEF = Data_Manager.get_field_if_exists("Predefined Fields")
-    DPRED = Data_Manager.get_field_if_exists("Predefined Fields Increment")
-
-    if isnothing(PREDEF)
-        PREDEF = zeros(size(temp))
-        DPRED = zeros(size(temp))
-    end
-
-    # only 80 characters are supported
-    CMNAME::Cstring = malloc_cstring(cmname)
-    coords = Data_Manager.get_field("Coordinates")
-    zStiff = Data_Manager.get_field("Zero Energy Stiffness")
-    Kinv = Data_Manager.get_field("Inverse Shape Tensor")
-    # Number of normal stress components at this point
-    ndi = dof
-    # Number of engineering shear stress components
-    nshr = 2 * dof - 3
-    # Size of the stress or strain component array
-    ntens = ndi + nshr
-    not_supported_float::Float64 = 0.0
-
-    rot = Data_Manager.get_field_if_exists("Rotation Tensor")
-    # rot_NP1 = Data_Manager.get_field_if_exists("Rotation Tensor", "NP1")
-
-    DROT = isnothing(rot) ? zeros(length(temp), ntens, ntens) : rot #rot_NP1 - rot_N
-
-    DFGRD0 = Data_Manager.get_field("DFGRD0")
-    DFGRD1 = Data_Manager.get_field("Deformation Gradient")
-    JSTEP = Data_Manager.get_iteration()
-    KINC::Int64 = 1
-    not_supported_int::Int64 = 0
-    for iID in nodes
-        STATEV_temp = statev[iID, :]
-        SSE_temp = SSE[iID]
-        SPD_temp = SPD[iID]
-        SCD_temp = SCD[iID]
-        RPL_temp = RPL[iID]
-        DDSDDT_temp = DDSDDT[iID, :]
-        DRPLDE_temp = DRPLDE[iID, :]
-        DRPLDT_temp = DRPLDT[iID]
-        DDSDDE = DDSDDE_iD[iID, :, :]
-        UMAT_interface(stress_temp,
-                       STATEV_temp,
-                       DDSDDE,
-                       SSE_temp,
-                       SPD_temp,
-                       SCD_temp,
-                       RPL_temp,
-                       DDSDDT_temp,
-                       DRPLDE_temp,
-                       DRPLDT_temp,
-                       matrix_to_engineering_voigt(strain_N[iID, :, :]),
-                       matrix_to_engineering_voigt(strain_increment[iID, :, :]),
-                       [time, time + dt],
-                       dt,
-                       temp[iID],
-                       dtemp[iID],
-                       PREDEF[iID, :],
-                       DPRED[iID, :],
-                       CMNAME,
-                       ndi,
-                       nshr,
-                       ntens,
-                       nstatev,
-                       Vector{Float64}(props[:]),
-                       nprops,
-                       coords[iID, :],
-                       DROT[iID, :, :],
-                       not_supported_float,
-                       not_supported_float,
-                       DFGRD0[iID, :, :],
-                       DFGRD1[iID, :, :],
-                       iID,
-                       not_supported_int,
-                       not_supported_int,
-                       not_supported_int,
-                       JSTEP,
-                       KINC)
-
-        statev[iID, :] = STATEV_temp
-        SSE[iID] = SSE_temp
-        SPD[iID] = SPD_temp
-        SCD[iID] = SCD_temp
-        RPL[iID] = RPL_temp
-        DDSDDT[iID, :] = DDSDDT_temp
-        DRPLDE[iID, :] = DRPLDE_temp
-        DRPLDT[iID] = DRPLDT_temp
-
-        #TODO: Fix this
-        # Global_Zero_Energy_Control.global_zero_energy_mode_stiffness(
-        #     iID,
-        #     DDSDDE,
-        #     Kinv,
-        #     zStiff,
-        # )
-        stress_NP1[iID, :, :] = voigt_to_matrix(stress_temp)
-
-        DFGRD0 = DFGRD1
-    end
+function law_fields(p::CorrespondenceUMATParams, material, time::Float64, dt::Float64)
+    return (subroutine = subroutine(p.file, :umat_),
+            material_name = material_name(something(p.umat_material_name, "")),
+            number_of_state_variables = something(p.number_of_state_variables, 1),
+            number_of_properties = p.number_of_properties,
+            time = time,
+            dt = dt,
+            iteration = Data_Manager.get_iteration(),
+            properties = Data_Manager.get_field("Properties")::Matrix{Float64},
+            state_variables = NodeValues(Data_Manager.get_field("State Variables")),
+            tangent = Data_Manager.get_field("Material Gradient")::Array{Float64,3},
+            elastic_energy = Data_Manager.get_field("Specific Elastic Strain Energy")::Vector{Float64},
+            plastic_dissipation = Data_Manager.get_field("Specific Plastic Dissipation")::Vector{Float64},
+            creep_dissipation = Data_Manager.get_field("Specific Creep Dissipation Energy")::Vector{Float64},
+            heat_generation = Data_Manager.get_field("Volumetric heat generation per unit time")::Vector{Float64},
+            stress_temperature_variation = Data_Manager.get_field("Variation of the stress increments with respect to the temperature")::Matrix{Float64},
+            heat_strain_variation = Data_Manager.get_field("Variation of RPL with respect to the strain increment")::Matrix{Float64},
+            heat_temperature_variation = Data_Manager.get_field("Variation of RPL with respect to the temperature")::Vector{Float64},
+            strain_N = Data_Manager.get_field("Strain", "N")::Array{Float64,3},
+            temperature = Data_Manager.get_field("Temperature", "N")::Vector{Float64},
+            temperature_increment = Data_Manager.get_field("Delta Temperature")::Vector{Float64},
+            predefined = NodeValues(Data_Manager.get_field_if_exists("Predefined Fields")),
+            predefined_increment = NodeValues(Data_Manager.get_field_if_exists("Predefined Fields Increment")),
+            coordinates = Data_Manager.get_field("Coordinates")::Matrix{Float64},
+            rotation = NodeTensors(Data_Manager.get_field_if_exists("Rotation Tensor")),
+            initial_deformation_gradient = Data_Manager.get_field("DFGRD0")::Array{Float64,
+                                                                                   3},
+            deformation_gradient = Data_Manager.get_field("Deformation Gradient")::Array{Float64,
+                                                                                         3},
+            buffers = BUFFERS[])
 end
 
 """
-    compute_stresses(nodes, dof, p, material, time, dt, strain_increment, stress_N, stress_NP1)
+    point_stress(p::CorrespondenceUMATParams, fields, i, strain_increment, stress_N, stress)
 
-Computes the stresses of `nodes`.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: The block nodes.
-- `dof::Int64`: Degrees of freedom.
-- `p`: The model parameters (the model's `@params` struct).
-- `material::BlockMaterial`: The typed block material (base, moduli, symmetry).
-- `time::Float64`: The current time.
-- `dt::Float64`: The current time step.
-- `strain_increment`: Strain increment.
-- `stress_N`: Stress of step N.
-- `stress_NP1`: Stress of step N+1, updated in place.
+Stress of step N+1 of point `i` from the UMAT: STRESS starts at the stress of step N, the
+state variables, energies and DDSDDE of the node are updated. STRAN is the strain of
+step N in global axes.
 """
-function compute_stresses(nodes::AbstractVector{Int64}, dof::Int64,
-                          p::CorrespondenceUMATParams,
-                          material, time::Float64, dt::Float64,
-                          strain_increment::AbstractArray{Float64,3},
-                          stress_N::AbstractArray{Float64,3},
-                          stress_NP1::AbstractArray{Float64,3})
-    _umat_stresses!(nodes,
-                    dof,
-                    something(p.number_of_state_variables,
-                              1),
-                    p.number_of_properties,
-                    something(p.umat_material_name,
-                              ""),
-                    time,
-                    dt,
-                    strain_increment,
-                    stress_N,
-                    stress_NP1)
+function point_stress(p::CorrespondenceUMATParams, fields, i::Int64,
+                      strain_increment::SMatrix{D,D,Float64},
+                      stress_N::SMatrix{D,D,Float64}, stress) where {D}
+    buffers = fields.buffers
+    fill_buffers!(buffers, fields, i, strain_increment, stress_N, Val(D))
+    call_umat!(buffers, fields, i, Val(D))
+    store_buffers!(fields, buffers, i)
+    return voigt_tensor(buffers.stress, Val(D))
 end
+
+function fill_buffers!(buffers::UMATBuffers, fields, i::Int64,
+                       strain_increment::SMatrix{D,D,Float64},
+                       stress_N::SMatrix{D,D,Float64}, ::Val{D}) where {D}
+    copy_voigt!(buffers.stress, stress_N, 1.0)
+    copy_voigt!(buffers.strain, node_tensor(fields.strain_N, i, Val(D)), 2.0)
+    copy_voigt!(buffers.strain_increment, strain_increment, 2.0)
+    copy_node_values!(buffers.state_variables, fields.state_variables, i)
+    @inbounds for n in axes(buffers.tangent, 2), m in axes(buffers.tangent, 1)
+        buffers.tangent[m, n] = fields.tangent[i, m, n]
+    end
+    copy_values!(buffers.stress_temperature_variation,
+                 fields.stress_temperature_variation, i)
+    copy_values!(buffers.heat_strain_variation, fields.heat_strain_variation, i)
+    buffers.time[1] = fields.time
+    buffers.time[2] = fields.time + fields.dt
+    copy_node_values!(buffers.predefined, fields.predefined, i)
+    copy_node_values!(buffers.predefined_increment, fields.predefined_increment, i)
+    copy_vector3!(buffers.coordinates, fields.coordinates, i)
+    copy_tensor3!(buffers.rotation, fields.rotation, i, Val(D), 1.0)
+    copy_tensor3!(buffers.initial_deformation_gradient,
+                  fields.initial_deformation_gradient, i, Val(D), 1.0)
+    copy_tensor3!(buffers.deformation_gradient, fields.deformation_gradient, i, Val(D),
+                  1.0)
+    buffers.step[1] = fields.iteration
+    return nothing
+end
+
+function store_buffers!(fields, buffers::UMATBuffers, i::Int64)
+    store_node_values!(fields.state_variables, buffers.state_variables, i)
+    @inbounds for n in axes(buffers.tangent, 2), m in axes(buffers.tangent, 1)
+        fields.tangent[i, m, n] = buffers.tangent[m, n]
+    end
+    store_values!(fields.stress_temperature_variation,
+                  buffers.stress_temperature_variation, i)
+    store_values!(fields.heat_strain_variation, buffers.heat_strain_variation, i)
+    return nothing
+end
+
+function call_umat!(buffers::UMATBuffers, fields, i::Int64, ::Val{D}) where {D}
+    GC.@preserve fields begin
+        call_umat(fields.subroutine, buffers.stress, buffers.state_variables,
+                  buffers.tangent, pointer(fields.elastic_energy, i),
+                  pointer(fields.plastic_dissipation, i),
+                  pointer(fields.creep_dissipation, i),
+                  pointer(fields.heat_generation, i),
+                  buffers.stress_temperature_variation, buffers.heat_strain_variation,
+                  pointer(fields.heat_temperature_variation, i), buffers.strain,
+                  buffers.strain_increment, buffers.time, fields.dt,
+                  fields.temperature[i], fields.temperature_increment[i],
+                  buffers.predefined, buffers.predefined_increment,
+                  fields.material_name, D, 2 * D - 3, 3 * D - 3,
+                  fields.number_of_state_variables, fields.properties,
+                  fields.number_of_properties, buffers.coordinates, buffers.rotation, 0.0,
+                  0.0, buffers.initial_deformation_gradient, buffers.deformation_gradient,
+                  i, 0, 0, 0, buffers.step, 1)
+    end
+    return nothing
+end
+
+"Tangent `∂σ/∂Δε` of point `i`: DDSDDE of its last UMAT call."
+function point_stress_tangent(p::CorrespondenceUMATParams, fields, i::Int64,
+                              strain_increment::SMatrix{D,D,Float64}, stress_N, stress,
+                              tangent) where {D}
+    return voigt_to_tensor4(node_voigt_matrix(fields.tangent, i, Val(D)), Val(D))
+end
+
 """
     compute_stresses_ba(nodes, nlist, dof, p, material, time, dt, strain_increment, stress_N, stress_NP1)
 
@@ -445,120 +434,71 @@ UMAT interface
 - `JSTEP::Int64`: Step
 - `KINC::Int64`: Increment
 """
-function UMAT_interface(STRESS::Vector{Float64},
-                        STATEV::Vector{Float64},
-                        DDSDDE::Matrix{Float64},
-                        SSE::Float64,
-                        SPD::Float64,
-                        SCD::Float64,
-                        RPL::Float64,
-                        DDSDDT::Vector{Float64},
-                        DRPLDE::Vector{Float64},
-                        DRPLDT::Float64,
-                        STRAN::Union{Vector{Float64},SVector{3,Float64},SVector{6,Float64}},
-                        DSTRAN::Union{Vector{Float64},SVector{3,Float64},
-                                      SVector{6,Float64}},
-                        TIME::Vector{Float64},
-                        DTIME::Float64,
-                        TEMP::Float64,
-                        DTEMP::Float64,
-                        PREDEF::Vector{Float64},
-                        DPRED::Vector{Float64},
-                        CMNAME::Cstring,
-                        NDI::Int64,
-                        NSHR::Int64,
-                        NTENS::Int64,
-                        NSTATEV::Int64,
-                        PROPS::Vector{Float64},
-                        NPROPS::Int64,
-                        COORDS::Vector{Float64},
-                        DROT::Matrix{Float64},
-                        PNEWDT::Float64,
-                        CELENT::Float64,
-                        DFGRD0::Matrix{Float64},
-                        DFGRD1::Matrix{Float64},
-                        NOEL::Int64,
-                        NPT::Int64,
-                        LAYER::Int64,
-                        KSPT::Int64,
-                        JSTEP::Int64,
-                        KINC::Int64)
-    ccall((:umat_, umat_file_path),
+function UMAT_interface(STRESS, STATEV, DDSDDE, SSE, SPD, SCD, RPL, DDSDDT, DRPLDE, DRPLDT,
+                        STRAN, DSTRAN, TIME, DTIME, TEMP, DTEMP, PREDEF, DPRED, CMNAME, NDI,
+                        NSHR, NTENS, NSTATEV, PROPS, NPROPS, COORDS, DROT, PNEWDT, CELENT,
+                        DFGRD0, DFGRD1, NOEL, NPT, LAYER, KSPT, JSTEP, KINC)
+    umat = dlsym(dlopen(umat_file_path), :umat_)
+    call_umat(umat, STRESS, STATEV, DDSDDE, Ref(SSE), Ref(SPD), Ref(SCD), Ref(RPL), DDSDDT,
+              DRPLDE, Ref(DRPLDT), STRAN, DSTRAN, TIME, DTIME, TEMP, DTEMP,
+              PREDEF, DPRED, CMNAME, NDI, NSHR, NTENS, NSTATEV, PROPS, NPROPS, COORDS, DROT,
+              PNEWDT, CELENT, DFGRD0, DFGRD1, NOEL, NPT, LAYER, KSPT, Ref(JSTEP), KINC)
+end
+
+"""
+    call_umat(umat, STRESS, STATEV, DDSDDE, SSE, ..., KINC)
+
+Calls the UMAT at the address `umat` (Abaqus argument order). Arrays and the scalar
+outputs (SSE, SPD, SCD, RPL, DRPLDT) are passed as pointers, the scalar inputs by value.
+"""
+function call_umat(umat::Ptr{Cvoid}, STRESS, STATEV, DDSDDE, SSE, SPD, SCD, RPL, DDSDDT,
+                   DRPLDE, DRPLDT, STRAN, DSTRAN, TIME, DTIME, TEMP, DTEMP, PREDEF, DPRED,
+                   CMNAME, NDI, NSHR, NTENS, NSTATEV, PROPS, NPROPS, COORDS, DROT, PNEWDT,
+                   CELENT, DFGRD0, DFGRD1, NOEL, NPT, LAYER, KSPT, JSTEP, KINC)
+    ccall(umat,
           Cvoid,
-          (Ptr{Float64},
-           Ptr{Float64},
-           Ptr{Float64},
-           Ref{Float64},
-           Ref{Float64},
-           Ref{Float64},
-           Ref{Float64},
-           Ptr{Float64},
-           Ptr{Float64},
-           Ref{Float64},
-           Ptr{Float64},
-           Ptr{Float64},
-           Ptr{Float64},
-           Ref{Float64},
-           Ref{Float64},
-           Ref{Float64},
-           Ptr{Float64},
-           Ptr{Float64},
-           Cstring,
-           Ref{Int64},
-           Ref{Int64},
-           Ref{Int64},
-           Ref{Int64},
-           Ptr{Float64},
-           Ref{Int64},
-           Ptr{Float64},
-           Ptr{Float64},
-           Ref{Float64},
-           Ref{Float64},
-           Ptr{Float64},
-           Ptr{Float64},
-           Ref{Int64},
-           Ref{Int64},
-           Ref{Int64},
-           Ref{Int64},
-           Ref{Int64},
-           Ref{Int64}),
-          STRESS,
-          STATEV,
-          DDSDDE,
-          SSE,
-          SPD,
-          SCD,
-          RPL,
-          DDSDDT,
-          DRPLDE,
-          DRPLDT,
-          STRAN,
-          DSTRAN,
-          TIME,
-          DTIME,
-          TEMP,
-          DTEMP,
-          PREDEF,
-          DPRED,
-          CMNAME,
-          NDI,
-          NSHR,
-          NTENS,
-          NSTATEV,
-          PROPS,
-          NPROPS,
-          COORDS,
-          DROT,
-          PNEWDT,
-          CELENT,
-          DFGRD0,
-          DFGRD1,
-          NOEL,
-          NPT,
-          LAYER,
-          KSPT,
-          JSTEP,
-          KINC)
+          (Ptr{Float64},   # STRESS
+           Ptr{Float64},   # STATEV
+           Ptr{Float64},   # DDSDDE
+           Ptr{Float64},   # SSE
+           Ptr{Float64},   # SPD
+           Ptr{Float64},   # SCD
+           Ptr{Float64},   # RPL
+           Ptr{Float64},   # DDSDDT
+           Ptr{Float64},   # DRPLDE
+           Ptr{Float64},   # DRPLDT
+           Ptr{Float64},   # STRAN
+           Ptr{Float64},   # DSTRAN
+           Ptr{Float64},   # TIME
+           Ref{Float64},   # DTIME
+           Ref{Float64},   # TEMP
+           Ref{Float64},   # DTEMP
+           Ptr{Float64},   # PREDEF
+           Ptr{Float64},   # DPRED
+           Cstring,        # CMNAME
+           Ref{Int64},     # NDI
+           Ref{Int64},     # NSHR
+           Ref{Int64},     # NTENS
+           Ref{Int64},     # NSTATEV
+           Ptr{Float64},   # PROPS
+           Ref{Int64},     # NPROPS
+           Ptr{Float64},   # COORDS
+           Ptr{Float64},   # DROT
+           Ref{Float64},   # PNEWDT
+           Ref{Float64},   # CELENT
+           Ptr{Float64},   # DFGRD0
+           Ptr{Float64},   # DFGRD1
+           Ref{Int64},     # NOEL
+           Ref{Int64},     # NPT
+           Ref{Int64},     # LAYER
+           Ref{Int64},     # KSPT
+           Ptr{Int64},     # JSTEP
+           Ref{Int64}),    # KINC
+          STRESS, STATEV, DDSDDE, SSE, SPD, SCD, RPL, DDSDDT, DRPLDE, DRPLDT, STRAN, DSTRAN,
+          TIME, DTIME, TEMP, DTEMP, PREDEF, DPRED, CMNAME, NDI, NSHR, NTENS, NSTATEV, PROPS,
+          NPROPS, COORDS, DROT, PNEWDT, CELENT, DFGRD0, DFGRD1, NOEL, NPT, LAYER, KSPT,
+          JSTEP, KINC)
+    return nothing
 end
 
 """

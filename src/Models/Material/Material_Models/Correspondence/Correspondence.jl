@@ -14,7 +14,9 @@ using ......ParameterSpec: model_parts, model_module, model_function
 include("./Fourth_Order_Tensors.jl")
 using .Fourth_Order_Tensors
 include("./Correspondence_Law.jl")
-using .Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law
+using .Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law,
+                           threaded_law, has_law_tangent
+include("./Abaqus_Support.jl")
 for file in find_registered_modules(@__DIR__, "register_material")
     include(file)
 end
@@ -27,7 +29,7 @@ include("./Bond_Associated_Correspondence.jl")
 using .Bond_Associated_Correspondence
 using ....Material_Basis: compute_Piola_Kirchhoff_stress!
 using .......Helpers: invert, rotate, node_tensor, determinant, smat, matrix_diff!,
-                      fast_mul!, mat_mul!, each_call, MINBATCH
+                      fast_mul!, mat_mul!, each_call, MINBATCH, with_dof
 using Polyester: @batch
 using StaticArrays: SMatrix, MMatrix, SArray, MArray
 using ....Element_Tangent: ElementTangent
@@ -123,16 +125,18 @@ function compute_correspondence_model(nodes::AbstractVector{Int64},
                                                                                           block,
                                                                                           time,
                                                                                           dt)
-    dimension = Val(Data_Manager.get_dof())
+    # with_dof: the dimension is static inside, the field bundles are concrete
     if has_point_laws(material)
-        @timeit_debug "points" compute_points!(nodes, material, dimension,
-                                               optional_fields()...)
+        @timeit_debug "points" with_dof(D -> compute_points!(nodes,
+                                                             point_fields(material, D, time,
+                                                                          dt)))
     else
         # parts without a law per point compute on node arrays
         @timeit_debug "strain increment" compute_strain_increment!(nodes, material)
         @timeit_debug "stresses" compute_stresses!(nodes, material, time, dt)
-        @timeit_debug "bond forces" compute_bond_forces!(nodes, material, dimension,
-                                                         optional_fields()...)
+        @timeit_debug "bond forces" with_dof(D -> compute_bond_forces!(nodes,
+                                                                       formulation_fields(material,
+                                                                                          D)))
     end
     if Data_Manager.has_key("Anisotropic Force Filter")
         @timeit_debug "anisotropic bond damage" filter_failed_axes!(nodes,

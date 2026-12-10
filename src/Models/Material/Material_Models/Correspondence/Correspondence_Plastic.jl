@@ -124,7 +124,7 @@ end
 has_point_law(::Type{<:CorrespondencePlasticParams}) = true
 
 "Yield stress, flaw function, shear modulus and the history fields of the plastic law."
-function law_fields(p::CorrespondencePlasticParams, material)
+function law_fields(p::CorrespondencePlasticParams, material, time::Float64, dt::Float64)
     return (yield_stress = p.yield_stress,
             # the base is concrete, its flaw function a small union split at the call
             material_base = material.base,

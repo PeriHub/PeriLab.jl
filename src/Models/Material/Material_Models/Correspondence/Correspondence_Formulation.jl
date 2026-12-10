@@ -7,30 +7,31 @@
 # tangent with respect to the bond displacements.
 
 """
-    optional_fields()
+    Optional{T}(field)
 
-Fields that exist only with some options, `nothing` otherwise: the stiffness and the
-reference of the zero energy control and the rotation tensor of oriented materials. They
-are passed as arguments into the function barriers (`compute_points!`), so the field
-types are concrete for every combination of options and the field bundles are not
-allocated.
+A field that exists only with some options (zero energy control, material orientation),
+`nothing` otherwise. The wrapper is a concrete type, so the field bundles are not
+allocated; `.value` is a small union, split where it is used.
 """
-function optional_fields()
-    return Data_Manager.get_field_if_exists("Zero Energy Stiffness"),
-           Data_Manager.get_field_if_exists("Zero Energy Reference"),
-           Data_Manager.get_rotation() ? Data_Manager.get_field("Rotation Tensor") :
-           nothing
+struct Optional{T}
+    value::Union{Nothing,T}
+end
+
+"The field of an `Optional` (or the field itself, e.g. in tests)."
+unwrap(optional::Optional) = optional.value
+unwrap(field) = field
+
+function optional_field(::Type{T}, name::String) where {T}
+    return Optional{T}(Data_Manager.get_field_if_exists(name)::Union{Nothing,T})
 end
 
 """
-    formulation_fields(material, Val(D), zero_energy_stiffness, zero_energy_reference)
+    formulation_fields(material, Val(D))
 
 Fields of the correspondence formulation, loaded once per call. The zero energy control
-fields are `nothing` without a control. `formulation_fields(material)` loads the optional
-fields itself (tests, tangent).
+fields are `nothing` without a control.
 """
-function formulation_fields(material, ::Val{D}, zero_energy_stiffness,
-                            zero_energy_reference) where {D}
+function formulation_fields(material, ::Val{D}) where {D}
     return (deformation_gradient = Data_Manager.get_field("Deformation Gradient")::Array{Float64,
                                                                                          3},
             inverse_shape_tensor = Data_Manager.get_field("Inverse Shape Tensor")::Array{Float64,
@@ -43,23 +44,13 @@ function formulation_fields(material, ::Val{D}, zero_energy_stiffness,
             influence_function = Data_Manager.get_field("Influence Function")::BondScalarState{Float64},
             bond_damage = Data_Manager.get_bond_damage("NP1"),
             bond_force = Data_Manager.get_field("Bond Forces")::BondVectorState{Float64,D},
-            zero_energy_stiffness = zero_energy_stiffness,
-            zero_energy_reference = zero_energy_reference,
+            zero_energy_stiffness = optional_field(Array{Float64,3},
+                                                   "Zero Energy Stiffness"),
+            zero_energy_reference = optional_field(BondVectorState{Float64,D},
+                                                   "Zero Energy Reference"),
             linear_strain = material.base.linear_strain)
 end
-function formulation_fields(material)
-    stiffness, reference, _ = optional_fields()
-    return formulation_fields(material, Val(Data_Manager.get_dof()), stiffness, reference)
-end
-
-# function barrier: the fields are typed inside, their NamedTuple is not allocated
-function compute_bond_forces!(nodes::AbstractVector{Int64}, material, dimension::Val,
-                              zero_energy_stiffness, zero_energy_reference, rotation_tensor)
-    return compute_bond_forces!(nodes,
-                                formulation_fields(material, dimension,
-                                                   zero_energy_stiffness,
-                                                   zero_energy_reference))
-end
+formulation_fields(material) = formulation_fields(material, Val(Data_Manager.get_dof()))
 
 function compute_bond_forces!(nodes::AbstractVector{Int64}, fields::NamedTuple)
     @batch minbatch=MINBATCH for i in nodes
@@ -93,7 +84,7 @@ function bond_forces!(bond_force_i::AbstractVector{<:SVector{D}}, fields,
         bond_force_i[q] = (damage[q] * influence_function[q]) *
                           (stress_map * undeformed_bond[q])
     end
-    add_zero_energy_forces!(bond_force_i, fields.zero_energy_stiffness, fields,
+    add_zero_energy_forces!(bond_force_i, unwrap(fields.zero_energy_stiffness), fields,
                             deformation_gradient, i)
     return nothing
 end
@@ -121,7 +112,7 @@ function add_zero_energy_forces!(bond_force_i::AbstractVector{<:SVector{D}},
                            (stiffness *
                             (deformation_gradient * undeformed_bond[q] - deformed_bond[q]))
     end
-    add_reference_forces!(bond_force_i, fields.zero_energy_reference, stiffness,
+    add_reference_forces!(bond_force_i, unwrap(fields.zero_energy_reference), stiffness,
                           influence_function, i)
     return nothing
 end
@@ -148,42 +139,43 @@ function has_point_laws(material)
     return all(part -> has_point_law(typeof(part)), model_parts(material.model))
 end
 
+"Whether the points of all parts may be computed in parallel threads (`threaded_law`)."
+all_threaded(parts::Tuple) = all(part -> threaded_law(typeof(part)), parts)
+
 """
-    point_fields(material, Val(D), zero_energy_stiffness, zero_energy_reference, rotation_tensor)
+    point_fields(material, Val(D), time, dt)
 
 Fields of `formulation_fields` and those of the strain and stress update per point; the
-material parts with their `law_fields`. `point_fields(material)` loads the optional fields
-itself (tests, tangent).
+material parts with their `law_fields`.
 """
-function point_fields(material, dimension::Val, zero_energy_stiffness,
-                      zero_energy_reference, rotation_tensor)
+function point_fields(material, dimension::Val, time::Float64, dt::Float64)
     parts = model_parts(material.model)
-    return merge(formulation_fields(material, dimension, zero_energy_stiffness,
-                                    zero_energy_reference),
+    return merge(formulation_fields(material, dimension),
                  (strain_N = Data_Manager.get_field("Strain", "N")::Array{Float64,3},
                   strain_NP1 = Data_Manager.get_field("Strain", "NP1")::Array{Float64,3},
                   strain_increment = Data_Manager.get_field("Strain Increment")::Array{Float64,
                                                                                        3},
                   stress_N = Data_Manager.get_field("Cauchy Stress", "N")::Array{Float64,3},
-                  rotation_tensor = rotation_tensor,
+                  rotation_tensor = Optional{Array{Float64,3}}(Data_Manager.get_rotation() ?
+                                                               Data_Manager.get_field("Rotation Tensor")::Array{Float64,
+                                                                                                                3} :
+                                                               nothing),
                   parts = parts,
-                  law_fields = map(part -> law_fields(part, material), parts)))
+                  law_fields = map(part -> law_fields(part, material, time, dt), parts)))
 end
-function point_fields(material)
-    return point_fields(material, Val(Data_Manager.get_dof()), optional_fields()...)
-end
-
-# function barrier: the fields are typed inside, their NamedTuple is not allocated
-function compute_points!(nodes::AbstractVector{Int64}, material, dimension::Val,
-                         zero_energy_stiffness, zero_energy_reference, rotation_tensor)
-    return compute_points!(nodes,
-                           point_fields(material, dimension, zero_energy_stiffness,
-                                        zero_energy_reference, rotation_tensor))
+function point_fields(material; time::Float64 = 0.0, dt::Float64 = 0.0)
+    return point_fields(material, Val(Data_Manager.get_dof()), time, dt)
 end
 
 function compute_points!(nodes::AbstractVector{Int64}, fields::NamedTuple)
-    @batch minbatch=MINBATCH for i in nodes
-        compute_point!(fields.bond_force[i], fields, i)
+    if all_threaded(fields.parts)
+        @batch minbatch=MINBATCH for i in nodes
+            compute_point!(fields.bond_force[i], fields, i)
+        end
+    else
+        for i in nodes
+            compute_point!(fields.bond_force[i], fields, i)
+        end
     end
     return nothing
 end
@@ -200,7 +192,7 @@ function compute_point!(bond_force_i::AbstractVector{<:SVector{D}}, fields,
     deformation_gradient = node_tensor(fields.deformation_gradient, i, Val(D))
     strain = point_strain(deformation_gradient, fields.linear_strain)
     store_tensor!(fields.strain_NP1, i, strain)
-    rotation = point_rotation(fields.rotation_tensor, i, Val(D))
+    rotation = point_rotation(unwrap(fields.rotation_tensor), i, Val(D))
     strain_increment = to_material_axes(strain - node_tensor(fields.strain_N, i, Val(D)),
                                         rotation)
     stress_N = to_material_axes(node_tensor(fields.stress_N, i, Val(D)), rotation)
@@ -281,9 +273,12 @@ tangent_buffer(::Val{D}) where {D} = ElementTangent(Val(D), Val(2 * D * D))
     tangent_available(material) -> Bool
 
 Whether `compute_tangent!` is available for the block material: all material parts are
-laws per point (`has_point_law`).
+laws per point with a tangent (`has_point_law`, `has_law_tangent`).
 """
-tangent_available(material) = has_point_laws(material)
+function tangent_available(material)
+    return all(part -> has_point_law(typeof(part)) && has_law_tangent(typeof(part)),
+               model_parts(material.model))
+end
 
 """
     compute_tangent!(tangent::ElementTangent, fields, i::Int64)
@@ -302,7 +297,8 @@ must belong to the same state as the deformation gradient (call after `compute_m
 function compute_tangent!(tangent::ElementTangent{D}, fields, i::Int64) where {D}
     deformation_gradient = node_tensor(fields.deformation_gradient, i, Val(D))
     inverse_shape_tensor = node_tensor(fields.inverse_shape_tensor, i, Val(D))
-    zero_energy_stiffness = control_stiffness(fields.zero_energy_stiffness, i, Val(D))
+    zero_energy_stiffness = control_stiffness(unwrap(fields.zero_energy_stiffness), i,
+                                              Val(D))
     stress_tangent = first_piola_tangent(fields, deformation_gradient,
                                          law_tangent(fields, i, Val(D)), i)
     tangent.point_tangent = block_diagonal(stress_tangent,
@@ -374,7 +370,7 @@ Tangent `∂σ/∂ε` of point `i` in global axes: the tangents of the material 
 (`chain_tangents`), in the material axes, rotated back.
 """
 function law_tangent(fields, i::Int64, ::Val{D}) where {D}
-    rotation = point_rotation(fields.rotation_tensor, i, Val(D))
+    rotation = point_rotation(unwrap(fields.rotation_tensor), i, Val(D))
     strain_increment = node_tensor(fields.strain_increment, i, Val(D))
     stress_N = to_material_axes(node_tensor(fields.stress_N, i, Val(D)), rotation)
     tangent = chain_tangents(fields.parts, fields.law_fields, i, strain_increment,

@@ -9,7 +9,7 @@ using .....Material_Basis: hooke_matrix
 using .......Helpers: get_fourth_order, fast_mul!, get_mapping, tensor_buffer
 using StaticArrays: SMatrix, MMatrix
 import ..Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law
-using ..Fourth_Order_Tensors: voigt_to_tensor4
+using ..Fourth_Order_Tensors: voigt_to_tensor4, node_voigt_matrix
 export compute_stresses
 export fe_support
 export init_model
@@ -114,7 +114,7 @@ end
 has_point_law(::Type{<:CorrespondenceElasticParams}) = true
 
 "Hooke matrix of every point (Voigt, field \"Material Gradient\")."
-function law_fields(p::CorrespondenceElasticParams, material)
+function law_fields(p::CorrespondenceElasticParams, material, time::Float64, dt::Float64)
     return (hooke_matrix = Data_Manager.get_field("Material Gradient")::Array{Float64,3},)
 end
 
@@ -148,11 +148,8 @@ end
 function point_stress_tangent(p::CorrespondenceElasticParams, fields, i::Int64,
                               strain_increment::SMatrix{D,D,Float64}, stress_N, stress,
                               tangent) where {D}
-    return voigt_to_tensor4(hooke_voigt(fields.hooke_matrix, i, Val(D)), Val(D))
+    return voigt_to_tensor4(node_voigt_matrix(fields.hooke_matrix, i, Val(D)), Val(D))
 end
-
-hooke_voigt(hooke, i::Int64, ::Val{2}) = SMatrix{3,3,Float64}(view(hooke, i, :, :))
-hooke_voigt(hooke, i::Int64, ::Val{3}) = SMatrix{6,6,Float64}(view(hooke, i, :, :))
 
 voigt_mapping(::Val{2}) = get_mapping(2)::SMatrix{3,2,Int64,6}
 voigt_mapping(::Val{3}) = get_mapping(3)::SMatrix{6,2,Int64,12}

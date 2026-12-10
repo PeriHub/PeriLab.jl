@@ -12,7 +12,8 @@ module Fourth_Order_Tensors
 
 using StaticArrays: SArray, SMatrix, MArray
 
-export FourthOrder, tensor4, zero_tensor4, voigt_to_tensor4, contract, outer,
+export node_voigt_matrix, FourthOrder, tensor4, zero_tensor4, voigt_to_tensor4, contract,
+       outer,
        volumetric_projector, deviatoric_projector, voigt_index
 
 "Fourth order tensor in `D` dimensions."
@@ -45,6 +46,10 @@ function voigt_to_tensor4(voigt::SMatrix, ::Val{D}) where {D}
     return tensor4((i, j, k, l) -> voigt[voigt_index(i, j, Val(D)),
                                          voigt_index(k, l, Val(D))], Val(D))
 end
+
+"Voigt matrix of node `i` of a node field (`3 × 3` in 2D, `6 × 6` in 3D)."
+node_voigt_matrix(field, i::Int64, ::Val{2}) = SMatrix{3,3,Float64}(view(field, i, :, :))
+node_voigt_matrix(field, i::Int64, ::Val{3}) = SMatrix{6,6,Float64}(view(field, i, :, :))
 
 "Double contraction `(A : B)_ijkl = A_ijmn B_mnkl`."
 function contract(A::SArray{Tuple{D,D,D,D}}, B::SArray{Tuple{D,D,D,D}}) where {D}

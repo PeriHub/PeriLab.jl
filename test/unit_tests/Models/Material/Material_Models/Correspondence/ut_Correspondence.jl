@@ -241,7 +241,7 @@ end
                                                              "Poisson's Ratio" => 0.3,
                                                              "Shear Modulus" => 2.0 /
                                                                                 2.6,
-                                                             "Yield Stress" => 0.005,
+                                                             "Yield Stress" => 0.0005,
                                                              "Symmetry" => symmetry,
                                                              "Linear Strain" =>
                                                                  linear_strain))
