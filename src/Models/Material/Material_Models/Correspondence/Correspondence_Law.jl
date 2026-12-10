@@ -39,9 +39,10 @@ module Correspondence_Law
 using StaticArrays: SMatrix
 using LinearAlgebra: I
 
-export law_fields, bond_law_fields, point_stress, point_stress_tangent, has_point_law,
+export law_fields, bond_law_fields, partition_law_fields, point_stress,
+       point_stress_tangent, has_point_law,
        threaded_law, has_law_tangent
-export BondPoint, node_of, history, store_history!
+export BondPoint, PartitionPoint, node_of, history, store_history!
 export has_point_laws, all_threaded, apply_laws, chain_tangents, point_strain,
        to_material_axes, to_global_axes
 
@@ -56,6 +57,17 @@ function point_stress_tangent end
 history variables return bond fields here. Defaults to `law_fields`.
 """
 bond_law_fields(p, material, time::Float64, dt::Float64) = law_fields(p, material, time, dt)
+
+"""
+    partition_law_fields(p, material, time, dt)
+
+`law_fields` for the points of the horizon-partition formulation (`PartitionPoint`); laws
+with history variables return fields of size (partitions, nodes) here. Defaults to
+`law_fields`.
+"""
+function partition_law_fields(p, material, time::Float64, dt::Float64)
+    law_fields(p, material, time, dt)
+end
 
 "Whether the correspondence material part with parameters of type `T` is a law per point."
 has_point_law(::Type) = false
@@ -80,20 +92,37 @@ struct BondPoint
     bond::Int64
 end
 
-const Point = Union{Int64,BondPoint}
+"""
+    PartitionPoint(node, partition)
+
+Point of the horizon-partition formulation: partition `partition` of the horizon of node
+`node`.
+"""
+struct PartitionPoint
+    node::Int64
+    partition::Int64
+end
+
+const Point = Union{Int64,BondPoint,PartitionPoint}
 
 "Node of a point: moduli, coordinates and other node values are read there."
 node_of(i::Int64) = i
 node_of(point::BondPoint) = point.node
+node_of(point::PartitionPoint) = point.node
 
 "History value of a point (node field or bond field)."
 history(field, i::Int64) = field[i]
 history(field, point::BondPoint) = field[point.node][point.bond]
+history(field, point::PartitionPoint) = field[point.partition, point.node]
 
 "Stores the history value of a point."
 store_history!(field, i::Int64, value) = (field[i] = value; nothing)
 function store_history!(field, point::BondPoint, value)
     field[point.node][point.bond] = value
+    return nothing
+end
+function store_history!(field, point::PartitionPoint, value)
+    field[point.partition, point.node] = value
     return nothing
 end
 

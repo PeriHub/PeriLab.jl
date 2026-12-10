@@ -9,9 +9,9 @@ using ......PeriLabExceptions: @abort
 using .....Material_Basis: flaw_function, hooke_matrix
 using LinearAlgebra
 using StaticArrays
-import ..Correspondence_Law: law_fields, bond_law_fields, point_stress,
-                             point_stress_tangent,
-                             has_point_law
+import ..Correspondence_Law: law_fields, bond_law_fields, partition_law_fields,
+                             point_stress,
+                             point_stress_tangent, has_point_law
 using ..Correspondence_Law: node_of, history, store_history!
 using ..Fourth_Order_Tensors: FourthOrder, contract, outer, volumetric_projector,
                               deviatoric_projector
@@ -65,6 +65,15 @@ function init_model(nodes::AbstractVector{Int64}, p::CorrespondencePlasticParams
     if material.base.bond_associated
         Data_Manager.create_bond_scalar_state("von Mises Bond Yield Stress", Float64)
         Data_Manager.create_bond_scalar_state("Plastic Bond Strain", Float64)
+    end
+    partitions = material.base.horizon_partitions
+    if partitions !== nothing
+        # (partition, node): the partitions of a node are contiguous
+        nnodes = Data_Manager.get_nnodes()
+        Data_Manager.create_constant_free_size_field("von Mises Partition Yield Stress",
+                                                     Float64, (partitions, nnodes))
+        Data_Manager.create_free_size_field("Plastic Partition Strain", Float64,
+                                            (partitions, nnodes))
     end
 end
 
@@ -126,6 +135,16 @@ function bond_law_fields(p::CorrespondencePlasticParams, material, time::Float64
                                                             "N")::BondScalarState{Float64},
                   plastic_strain_NP1 = Data_Manager.get_field("Plastic Bond Strain",
                                                               "NP1")::BondScalarState{Float64}))
+end
+
+function partition_law_fields(p::CorrespondencePlasticParams, material, time::Float64,
+                              dt::Float64)
+    return merge(parameter_fields(p, material),
+                 (von_mises_stress = Data_Manager.get_field("von Mises Partition Yield Stress")::Matrix{Float64},
+                  plastic_strain_N = Data_Manager.get_field("Plastic Partition Strain",
+                                                            "N")::Matrix{Float64},
+                  plastic_strain_NP1 = Data_Manager.get_field("Plastic Partition Strain",
+                                                              "NP1")::Matrix{Float64}))
 end
 
 function parameter_fields(p::CorrespondencePlasticParams, material)

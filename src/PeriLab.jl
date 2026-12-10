@@ -234,7 +234,8 @@ end
 "Loads the licensed models (if a license is configured) and returns their module names."
 function load_licensed_models()
     MF = Solver_Manager.Model_Factory
-    modules = vcat(MF.Additive.load_licensed_models(), MF.Thermal.load_licensed_models())
+    modules = vcat(MF.Additive.load_licensed_models(), MF.Thermal.load_licensed_models(),
+                   MF.Material.Correspondence.load_licensed_models())
     return unique(String[m isa AbstractDict ? string(get(m, "Module Name", m)) : string(m)
                          for m in modules])
 end
@@ -243,7 +244,8 @@ end
 function loaded_licensed_models()
     MF = Solver_Manager.Model_Factory
     return unique(String[m isa AbstractDict ? string(get(m, "Module Name", m)) : string(m)
-                         for m in vcat(MF.Additive.licensed, MF.Thermal.licensed)])
+                         for m in vcat(MF.Additive.licensed, MF.Thermal.licensed,
+                                       MF.Material.Correspondence.licensed)])
 end
 
 """
@@ -574,6 +576,7 @@ function run(filename::String;
                        IO.read_input(filename) : nothing
             Solver_Manager.Model_Factory.Additive.load_licensed_models(raw_deck)
             Solver_Manager.Model_Factory.Thermal.load_licensed_models(raw_deck)
+            Solver_Manager.Model_Factory.Material.Correspondence.load_licensed_models(raw_deck)
             @timeit "IO.initialize_data" input,
                                          steps=IO.initialize_data(filename,
                                                                   filedirectory,

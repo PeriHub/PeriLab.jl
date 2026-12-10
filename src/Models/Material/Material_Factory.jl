@@ -245,6 +245,9 @@ symmetry; they are completed at initialisation.
     detach_damage::Float64 = opt("Detach Damage"; default = 1.0, min = 0, max = 1)
     "Uses the bond-associated correspondence formulation, which evaluates the deformation gradient per bond instead of per node"
     bond_associated::Bool = opt("Bond Associated"; default = false)
+    "Number of partitions of the horizon of the horizon-partition correspondence formulation (HPPD, licensed feature 'correspondence'): one deformation gradient per partition instead of per node, no zero energy control needed; 2D: sectors of equal angle, 3D: 1 or 8 (octants)"
+    horizon_partitions::Union{Nothing,Int64} = opt("Horizon Partitions"; default = nothing,
+                                                   min = 1, max = 8)
     "Uses the small-strain tensor instead of the Green-Lagrange strain in correspondence materials"
     linear_strain::Bool = opt("Linear Strain"; default = false)
     flaw_function::Union{Nothing,FlawFunctionParams} = opt("Flaw Function";
@@ -255,6 +258,9 @@ end
 function check!(p::MaterialBaseParams, path::String, ctx::ParseContext)
     p.detach_damage > 0 ||
         add_error!(ctx, join_path(path, "Detach Damage"), "must be greater than 0")
+    p.horizon_partitions !== nothing && p.bond_associated &&
+        add_error!(ctx, join_path(path, "Horizon Partitions"),
+                   "cannot be combined with \"Bond Associated\"")
     p.symmetry === nothing && return nothing
     field = Dict(fs.alias => fs.name for fs in parameter_spec(MaterialBaseParams))
     missing_keys = [key

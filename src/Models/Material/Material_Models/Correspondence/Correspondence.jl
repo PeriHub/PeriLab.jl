@@ -9,7 +9,7 @@ using TimerOutputs: @timeit_debug
 using .....Data_Manager
 using .....PeriLabExceptions: @abort
 using ....Zero_Energy_Control
-using .....ModuleLoader: find_registered_modules
+using .....ModuleLoader: find_registered_modules, licensed_modules
 using ......ParameterSpec: model_parts, model_module, model_function
 include("./Fourth_Order_Tensors.jl")
 using .Fourth_Order_Tensors
@@ -39,6 +39,65 @@ using .......Geometry: compute_strain!, compute_linear_strain!
 export init_model
 export compute_model
 export fields_for_local_synchronization
+export register_formulation
+
+############################################################################################
+# licensed formulations
+
+"Formulations of licensed modules (type `CorrespondenceFormulation`), by name."
+const FORMULATIONS = Dict{String,Module}()
+
+global licensed = Any[]
+
+"""
+    register_formulation(name, formulation_module)
+
+Called by a licensed formulation module (in `__init__`): `formulation_module` provides
+`init_model(nodes, material)`, `compute_model(nodes, material, block, time, dt)` and
+`fields_for_local_synchronization(model)`.
+"""
+function register_formulation(name::String, formulation_module::Module)
+    (FORMULATIONS[name] = formulation_module; nothing)
+end
+
+"""
+    load_licensed_models()
+
+Includes the licensed correspondence formulations (license type
+`CorrespondenceFormulation`) once; they register themselves.
+"""
+function load_licensed_models()
+    isempty(licensed) || return licensed
+    global licensed = licensed_modules(@__MODULE__, "CorrespondenceFormulation")
+    return licensed
+end
+
+"""
+    load_licensed_models(raw_deck)
+
+Loads the licensed formulations only if a material of the raw input deck uses one
+(`Horizon Partitions`), so that other runs never contact the license server.
+"""
+function load_licensed_models(raw_deck::AbstractDict)
+    models = get(get(raw_deck, "PeriLab", Dict()), "Models", nothing)
+    models isa AbstractDict || return Any[]
+    materials = get(models, "Material Models", nothing)
+    materials isa AbstractDict || return Any[]
+    any(m -> m isa AbstractDict && haskey(m, "Horizon Partitions"), values(materials)) ||
+        return Any[]
+    return load_licensed_models()
+end
+load_licensed_models(raw_deck) = Any[]
+
+"Licensed formulation of the material, or `nothing` for the point or bond-associated one."
+function licensed_formulation(material)
+    material.base.horizon_partitions === nothing && return nothing
+    formulation = get(FORMULATIONS, "Horizon Partition", nothing)
+    formulation === nothing &&
+        @abort "\"Horizon Partitions\" needs the licensed horizon-partition correspondence formulation (feature 'correspondence')."
+    return formulation
+end
+
 """
     init_model(nodes, material, block)
 
@@ -63,6 +122,9 @@ function init_model(nodes::AbstractVector{Int64}, material, block::Int64)
     if material.base.bond_associated
         return Bond_Associated_Correspondence.init_model(nodes, material)
     end
+    formulation = licensed_formulation(material)
+    formulation === nothing || return Base.invokelatest(formulation.init_model, nodes,
+                             material)
     Zero_Energy_Control.init_model(nodes, material, block)
 end
 
@@ -78,6 +140,9 @@ function fields_for_local_synchronization(model::String, material)
     if material.base.bond_associated
         Bond_Associated_Correspondence.fields_for_local_synchronization(model)
     end
+    formulation = licensed_formulation(material)
+    formulation === nothing ||
+        Base.invokelatest(formulation.fields_for_local_synchronization, model)
 end
 
 """
@@ -98,6 +163,10 @@ function compute_model(nodes::AbstractVector{Int64}, material, block::Int64, tim
         return Bond_Associated_Correspondence.compute_model(nodes, material, block, time,
                                                             dt)
     end
+    formulation = licensed_formulation(material)
+    formulation === nothing ||
+        return Base.invokelatest(formulation.compute_model, nodes, material, block, time,
+                                 dt)
     return compute_correspondence_model(nodes, material, block, time, dt)
 end
 
