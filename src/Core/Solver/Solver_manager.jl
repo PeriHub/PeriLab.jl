@@ -12,6 +12,7 @@ using ..InputDeck: PeriLabInput, SolverParams, CalculationOptions, calculation_o
 using ..Helpers
 using ..ModuleLoader: find_registered_modules
 include("../../Models/Material/Material_Basis.jl")
+include("../../Models/Material/Element_Tangent.jl")
 include("../../FEM/FEM_Factory.jl")
 include("../../Models/Material/Material_Models/Zero_Energy_Control/Zero_Energy_Control.jl")
 include("../../Models/Material/Material_Models/Correspondence/Correspondence_matrix_based.jl")

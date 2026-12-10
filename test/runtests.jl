@@ -241,6 +241,9 @@ run_group(group) = TEST_GROUP in ("all", group)
                     @testset "ut_material_basis" begin
                         include("unit_tests/Models/Material/ut_material_basis.jl")
                     end
+                    @testset "ut_Element_Tangent" begin
+                        include("unit_tests/Models/Material/ut_Element_Tangent.jl")
+                    end
                     @testset "ut_block_material" begin
                         include("unit_tests/Models/Material/ut_block_material.jl")
                     end

@@ -4,6 +4,8 @@
 
 #using Test
 using TimerOutputs
+using LinearAlgebra: norm
+using StaticArrays: SVector
 #include("../../../../../../src/PeriLab.jl")
 # #using .PeriLab
 
@@ -162,4 +164,37 @@ end
     @test isapprox(bf[2][1][2], 0.016277210088943856)
     @test isapprox(bf[2][2][1], 0.016277210088943856)
     @test isapprox(bf[2][2][2], 0.016277210088943856)
+end
+
+include("../../tangent_test_helpers.jl")
+
+@testset "tangent vs finite differences" begin
+    BBE = PeriLab.Solver_Manager.Model_Factory.Material.Bondbased_Elastic
+    ET = PeriLab.Solver_Manager.Element_Tangent
+    for (dof, symmetry) in ((2, "plane stress"), (3, "isotropic"))
+        undeformed_bond = bond_element_setup(dof, 4)
+        material = typed_block_material(Dict("Material Model" => "Bond-based Elastic",
+                                             "Young's Modulus" => 2.5,
+                                             "Symmetry" => symmetry); dof = dof)
+        BBE.init_model([1], material.model, material, 1)
+        η = [SVector{dof,Float64}(0.05 .* (rand(dof) .- 0.5)) for _ in 1:4]
+
+        function forces(η)
+            set_bond_displacements!(undeformed_bond, η)
+            fields = BBE.model_fields(material.model, material)
+            BBE.bond_forces!(fields.bond_force[1], material.model, fields, 1)
+            return copy(fields.bond_force[1])
+        end
+
+        set_bond_displacements!(undeformed_bond, η)
+        tangent = ET.ElementTangent(Val(dof), Val(0))
+        ET.resize_tangent!(tangent, 2:5)
+        fields = BBE.model_fields(material.model, material)
+        BBE.compute_tangent!(tangent, material.model, fields, 1)
+
+        @test ET.has_tangent(typeof(material.model))
+        @test isapprox(tangent_matrix(tangent), numerical_bond_tangent(forces, η);
+                       rtol = 1e-6, atol = 1e-9)
+        @test all(iszero, tangent.bond_stiffness[1])   # broken bond
+    end
 end

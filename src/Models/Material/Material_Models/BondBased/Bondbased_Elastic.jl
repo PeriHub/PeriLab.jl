@@ -7,7 +7,13 @@ module Bondbased_Elastic
 using .......Data_Manager
 using ......ParameterSpec: @params, register_material
 using .......PeriLabExceptions: @abort
-using ....Material_Basis: apply_pointwise_E, compute_bond_based_constants
+using ....Material_Basis: compute_bond_based_constants
+using ....Element_Tangent: ElementTangent
+import ....Element_Tangent: compute_tangent!, has_tangent
+using .......Helpers: MINBATCH
+using LinearAlgebra: I
+using Polyester: @batch
+using StaticArrays: SMatrix
 using TimerOutputs: @timeit
 export init_model
 export fe_support
@@ -60,9 +66,24 @@ function init_model(nodes::AbstractVector{Int64},
 end
 
 """
+    model_fields(p::BondbasedElasticParams, material)
+
+Fields and moduli the bond forces and the tangent read, loaded once per call.
+"""
+function model_fields(p::BondbasedElasticParams, material)
+    return (constant = Data_Manager.get_field("Bond Based Constant"),
+            youngs_modulus = material.moduli.youngs_modulus,
+            bond_length = Data_Manager.get_field("Bond Length"),
+            deformed_bond = Data_Manager.get_field("Deformed Bond Geometry", "NP1"),
+            deformed_bond_length = Data_Manager.get_field("Deformed Bond Length", "NP1"),
+            bond_damage = Data_Manager.get_bond_damage("NP1"),
+            bond_force = Data_Manager.get_field("Bond Forces"))
+end
+
+"""
 	compute_model(nodes::AbstractVector{Int64}, p::BondbasedElasticParams, material, block::Int64, time::Float64, dt::Float64)
 
-Calculate the elastic bond force for each node.
+Computes the elastic bond forces of `nodes` into the field `"Bond Forces"`.
 
 # Arguments
 - `nodes::AbstractVector{Int64}`: List of block nodes.
@@ -77,62 +98,90 @@ function compute_model(nodes::AbstractVector{Int64},
                        block::Int64,
                        time::Float64,
                        dt::Float64)
-    constant::NodeScalarField{Float64} = Data_Manager.get_field("Bond Based Constant")
-
-    undeformed_bond_length::BondScalarState{Float64} = Data_Manager.get_field("Bond Length")
-    deformed_bond::BondVectorField{Float64} = Data_Manager.get_field("Deformed Bond Geometry",
-                                                                     "NP1")
-    deformed_bond_length::BondScalarState{Float64} = Data_Manager.get_field("Deformed Bond Length",
-                                                                            "NP1")
-    bond_damage::BondScalarState{Float64} = Data_Manager.get_bond_damage("NP1")
-    bond_force::BondVectorField{Float64} = Data_Manager.get_field("Bond Forces")
-
-    E = material.moduli.youngs_modulus
-
-    # function barrier: the bond vector fields are 2D or 3D, the node loop runs with
-    # their concrete types (a loop over the union would box the bond views)
-    @timeit "compute_bb_force!" compute_bb_forces!(bond_force, nodes, constant, bond_damage,
-                                                   deformed_bond_length,
-                                                   undeformed_bond_length, deformed_bond)
-    # might be put in constant
-    @timeit "apply_pointwise_E" apply_pointwise_E(nodes, E, bond_force)
+    @timeit "bond forces" compute_bond_forces!(nodes, p, model_fields(p, material))
+    return nothing
 end
 
-function compute_bb_forces!(bond_force::BondVectorState{Float64,D},
-                            nodes::AbstractVector{Int64},
-                            constant::NodeScalarField{Float64},
-                            bond_damage::BondScalarState{Float64},
-                            deformed_bond_length::BondScalarState{Float64},
-                            undeformed_bond_length::BondScalarState{Float64},
-                            deformed_bond::BondVectorState{Float64,D}) where {D}
-    for iID in nodes
-        for deformed_length in deformed_bond_length[iID]
-            if deformed_length == 0
-                @abort "Length of bond is zero due to its deformation."
-                return nothing
-            end
-        end
-        compute_bb_force!(bond_force[iID], 0.5 * constant[iID], bond_damage[iID],
-                          deformed_bond_length[iID], undeformed_bond_length[iID],
-                          deformed_bond[iID])
+# function barrier: the field types are concrete inside
+function compute_bond_forces!(nodes::AbstractVector{Int64}, p::BondbasedElasticParams,
+                              fields)
+    check_deformed_bond_lengths(nodes, fields.deformed_bond_length)
+    @batch minbatch=MINBATCH for i in nodes
+        bond_forces!(fields.bond_force[i], p, fields, i)
     end
     return nothing
 end
 
-function compute_bb_force!(bond_force::AbstractVector{<:AbstractVector{Float64}},
-                           constant::Float64,
-                           bond_damage::AbstractVector{Float64},
-                           deformed_bond_length::AbstractVector{Float64},
-                           undeformed_bond_length::AbstractVector{Float64},
-                           deformed_bond::AbstractVector{<:AbstractVector{Float64}})
-    @inbounds @fastmath for i in axes(bond_force, 1)
-        bond_force[i] = (constant *
-                         bond_damage[i] *
-                         (deformed_bond_length[i] - undeformed_bond_length[i]) /
-                         undeformed_bond_length[i]) * deformed_bond[i] /
-                        deformed_bond_length[i]
+function check_deformed_bond_lengths(nodes::AbstractVector{Int64}, deformed_bond_length)
+    for i in nodes
+        any(iszero, deformed_bond_length[i]) &&
+            @abort "Length of bond is zero due to its deformation."
     end
+    return nothing
 end
+
+"""
+    bond_forces!(bond_force_i, p::BondbasedElasticParams, fields, i::Int64)
+
+Bond forces of point `i`,
+
+``t_q = \\frac{c_i E_i}{2} d_q \\frac{l_q - L_q}{L_q} n_q``,
+
+with the bond based constant `c_i`, the bond damage `d_q`, the undeformed and deformed
+bond lengths `L_q`, `l_q` and the deformed bond direction `n_q`.
+"""
+function bond_forces!(bond_force_i::AbstractVector, p::BondbasedElasticParams, fields,
+                      i::Int64)
+    stiffness = bond_stiffness_constant(fields, i)
+    deformed_bond = fields.deformed_bond[i]
+    deformed_length = fields.deformed_bond_length[i]
+    bond_length = fields.bond_length[i]
+    damage = fields.bond_damage[i]
+    @inbounds @fastmath for q in eachindex(bond_force_i)
+        bond_force_i[q] = stiffness * damage[q] * (deformed_length[q] - bond_length[q]) /
+                          bond_length[q] * deformed_bond[q] / deformed_length[q]
+    end
+    return nothing
+end
+
+"""
+    compute_tangent!(tangent::ElementTangent, p::BondbasedElasticParams, fields, i::Int64)
+
+Tangent of the bond forces of point `i` with respect to the bond displacements,
+
+``B_q = \\frac{c_i E_i}{2} d_q \\left[\\frac{n_q n_q^T}{L_q} + \\frac{l_q - L_q}{L_q l_q}(I - n_q n_q^T)\\right]``.
+
+The bonds are not coupled (no point quantity).
+"""
+function compute_tangent!(tangent::ElementTangent{D}, p::BondbasedElasticParams, fields,
+                          i::Int64) where {D}
+    stiffness = bond_stiffness_constant(fields, i)
+    deformed_bond = fields.deformed_bond[i]
+    deformed_length = fields.deformed_bond_length[i]
+    bond_length = fields.bond_length[i]
+    damage = fields.bond_damage[i]
+    identity_matrix = SMatrix{D,D,Float64}(I)
+    @inbounds for q in eachindex(tangent.bond_stiffness)
+        direction = deformed_bond[q] / deformed_length[q]
+        axial = direction * direction'
+        stretch = (deformed_length[q] - bond_length[q]) / bond_length[q]
+        tangent.bond_stiffness[q] = stiffness * damage[q] *
+                                    (axial / bond_length[q] +
+                                     stretch / deformed_length[q] *
+                                     (identity_matrix - axial))
+    end
+    return tangent
+end
+
+has_tangent(::Type{BondbasedElasticParams}) = true
+
+function bond_stiffness_constant(fields, i::Int64)
+    0.5 * fields.constant[i] *
+    node_value(fields.youngs_modulus, i)
+end
+
+node_value(value::Real, ::Int64) = value
+node_value(values::AbstractVector, i::Int64) = values[i]
 
 """
 	fields_for_local_synchronization(model::String)

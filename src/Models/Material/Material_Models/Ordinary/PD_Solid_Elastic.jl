@@ -6,13 +6,14 @@ module PD_Solid_Elastic
 
 using TimerOutputs: @timeit
 using Polyester: @batch
+using LinearAlgebra: I
+using StaticArrays: SMatrix
 using ......Data_Manager
 using ......ParameterSpec: @params, register_material
-using ......Helpers: add_in_place!, MINBATCH
-using StaticArrays
-using ..Ordinary:
-                  compute_weighted_volume!, compute_dilatation!, calculate_symmetry_params,
-                  get_bond_forces!
+using ......Helpers: MINBATCH
+using ....Element_Tangent: ElementTangent
+import ....Element_Tangent: compute_tangent!, has_tangent, coupling_size
+using ..Ordinary: calculate_symmetry_params
 export fe_support
 export init_model
 export compute_model
@@ -58,11 +59,7 @@ function init_model(nodes::AbstractVector{Int64},
                     block::Int64)
     Data_Manager.create_constant_node_scalar_field("Weighted Volume", Float64)
     Data_Manager.create_constant_node_scalar_field("Dilatation", Float64)
-
-    bond_force_deviatoric_part = Data_Manager.create_constant_bond_scalar_state("Bond Forces Deviatoric",
-                                                                                Float64)
-    bond_force_isotropic_part = Data_Manager.create_constant_bond_scalar_state("Bond Forces Isotropic",
-                                                                               Float64)
+    return nothing
 end
 
 """
@@ -82,9 +79,31 @@ function fields_for_local_synchronization(model::String)
 end
 
 """
-    compute_model(nodes::AbstractVector{Int64}, p, material, time::Float64, dt::Float64)
+    model_fields(p::PDSolidElasticParams, material)
 
-Computes the forces.
+Fields and moduli the bond forces and the tangent read, loaded once per call.
+"""
+function model_fields(p::PDSolidElasticParams, material)
+    return (nlist = Data_Manager.get_nlist(),
+            volume = Data_Manager.get_field("Volume"),
+            influence_function = Data_Manager.get_field("Influence Function"),
+            bond_length = Data_Manager.get_field("Bond Length"),
+            deformed_bond = Data_Manager.get_field("Deformed Bond Geometry", "NP1"),
+            deformed_bond_length = Data_Manager.get_field("Deformed Bond Length", "NP1"),
+            bond_damage = Data_Manager.get_bond_damage("NP1"),
+            bond_force = Data_Manager.get_field("Bond Forces"),
+            weighted_volume = Data_Manager.get_field("Weighted Volume"),
+            dilatation = Data_Manager.get_field("Dilatation"),
+            shear_modulus = material.moduli.shear_modulus,
+            bulk_modulus = material.moduli.bulk_modulus,
+            symmetry = material.symmetry)
+end
+
+"""
+    compute_model(nodes::AbstractVector{Int64}, p, material, block::Int64, time::Float64, dt::Float64)
+
+Computes the bond forces of `nodes` into the field `"Bond Forces"`; the weighted volume
+and the dilatation of the nodes are stored as well.
 
 # Arguments
 - `nodes::AbstractVector{Int64}`: The nodes.
@@ -98,172 +117,144 @@ function compute_model(nodes::AbstractVector{Int64},
                        block::Int64,
                        time::Float64,
                        dt::Float64)
-    # global dof
-    # global nlist
-    # global volume
-    dof::Int64 = Data_Manager.get_dof()
-    nlist::BondScalarState{Int64} = Data_Manager.get_nlist()
-    volume::NodeScalarField{Float64} = Data_Manager.get_field("Volume")
+    @timeit "bond forces" compute_bond_forces!(nodes, p, model_fields(p, material))
+    return nothing
+end
 
-    deformed_bond::BondVectorField{Float64} = Data_Manager.get_field("Deformed Bond Geometry",
-                                                                     "NP1")
-    deformed_bond_length::BondScalarState{Float64} = Data_Manager.get_field("Deformed Bond Length",
-                                                                            "NP1")
-    bond_damage::BondScalarState{Float64} = Data_Manager.get_bond_damage("NP1")
-    omega::BondScalarState{Float64} = Data_Manager.get_field("Influence Function")
-    undeformed_bond_length::BondScalarState{Float64} = Data_Manager.get_field("Bond Length")
-    bond_force::BondVectorField{Float64} = Data_Manager.get_field("Bond Forces")
-    temp::BondScalarState{Float64} = Data_Manager.get_field("Temporary Bond Field")
-
-    bond_force_deviatoric_part::BondScalarState{Float64} = Data_Manager.get_field("Bond Forces Deviatoric")
-    bond_force_isotropic_part::BondScalarState{Float64} = Data_Manager.get_field("Bond Forces Isotropic")
-    # isotropic; deviatoric; all
-    weighted_volume::NodeScalarField{Float64} = Data_Manager.get_field("Weighted Volume")
-    theta::NodeScalarField{Float64} = Data_Manager.get_field("Dilatation")
-
-    # optimizing, because if no damage it has not to be updated
-    # TBD update_list should be used here as in shape_tensor.jl
-    @timeit "Weighted Volume" compute_weighted_volume!(weighted_volume,
-                                                       nodes,
-                                                       nlist,
-                                                       undeformed_bond_length,
-                                                       bond_damage,
-                                                       omega,
-                                                       volume)
-    @timeit "Dilatation" compute_dilatation!(nodes,
-                                             nlist,
-                                             undeformed_bond_length,
-                                             deformed_bond_length,
-                                             bond_damage,
-                                             volume,
-                                             weighted_volume,
-                                             omega,
-                                             theta)
-    shear_modulus = material.moduli.shear_modulus
-    bulk_modulus = material.moduli.bulk_modulus
-    symmetry::String = material.symmetry
-    @timeit "elastic" elastic!(nodes,
-                               undeformed_bond_length,
-                               deformed_bond_length,
-                               bond_damage,
-                               theta,
-                               weighted_volume,
-                               omega,
-                               symmetry,
-                               shear_modulus,
-                               bulk_modulus,
-                               bond_force_deviatoric_part,
-                               bond_force_isotropic_part)
-    add_in_place!(temp, bond_force_deviatoric_part, bond_force_isotropic_part, nodes)
-    @timeit "get_bond_forces!" get_bond_forces!(nodes, temp, deformed_bond,
-                                                deformed_bond_length,
-                                                bond_force, temp)
+# function barrier: the field types are concrete inside
+function compute_bond_forces!(nodes::AbstractVector{Int64}, p::PDSolidElasticParams,
+                              fields)
+    @batch minbatch=MINBATCH for i in nodes
+        bond_forces!(fields.bond_force[i], p, fields, i)
+    end
+    return nothing
 end
 
 """
-    elastic(nodes, dof, undeformed_bond, deformed_bond, bond_damage, theta, weighted_volume, omega, material, bond_force)
+    bond_forces!(bond_force_i, p::PDSolidElasticParams, fields, i::Int64)
 
-Calculate the elastic bond force for each node.
+Bond forces of point `i` [WillbergC2023](@cite), [BobaruF2016](@cite) (6.12),
 
-``F = \\omega \\cdot \\theta \\cdot (\\frac{3K}{V} - \\frac{\\frac{15B}{V}}{3} \\cdot \\zeta + \\alpha \\cdot stretch)`` [WillbergC2023](@cite)
-for 3D, plane stress and plane strain it is refered to [BobaruF2016](@cite) page 152; Eq. (6.12); after (6.21) and after (6.23)
+``t_q = \\frac{d_q \\omega_q}{m_i}\\left[\\alpha (l_q - L_q) + \\left(\\kappa - \\frac{\\alpha\\gamma}{3}\\right)\\theta_i L_q\\right] n_q``
 
-# Arguments
-- nodes: array of node IDs
-- dof: number of degrees of freedom
-- undeformed_bond: dictionary of bond geometries for each node
-- deformed_bond: dictionary of deformed bond geometries for each node
-- bond_damage: dictionary of bond damages for each node
-- theta: dictionary of theta values for each node
-- weighted_volume: dictionary of weighted volumes for each node
-- omega: dictionary of omega values for each node
-- material: dictionary of material properties
-- bond_force: dictionary to store the calculated bond forces for each node
-
-# Returns
-- bond_force: dictionary of calculated bond forces for each node
+with the weighted volume `m_i`, the dilatation `θ_i` and the parameters `α`, `γ`, `κ` of
+the symmetry (`calculate_symmetry_params`). Stores `m_i` and `θ_i`. A point without
+intact bonds (`m_i = 0`) has no bond forces.
 """
-function elastic!(nodes::AbstractVector{Int64},
-                  undeformed_bond_length::BondScalarState{Float64},
-                  deformed_bond_length::BondScalarState{Float64},
-                  bond_damage::BondScalarState{Float64},
-                  theta::NodeScalarField{Float64},
-                  weighted_volume::NodeScalarField{Float64},
-                  omega::BondScalarState{Float64},
-                  symmetry::String,
-                  shear_modulus::Vector{Float64},
-                  bulk_modulus::Vector{Float64},
-                  bond_force_deviatoric_part::BondScalarState{Float64},
-                  bond_force_isotropic_part::BondScalarState{Float64})
-    @batch minbatch=MINBATCH for iID in nodes
-        # Calculate alpha and beta
-        if weighted_volume[iID] == 0
-            continue
-        end
-
-        alpha, gamma,
-        kappa = calculate_symmetry_params(symmetry,
-                                          shear_modulus[iID],
-                                          bulk_modulus[iID])
-
-        deviatoric_deformation = 0.0
-        @inbounds @simd for jID in eachindex(deformed_bond_length[iID])
-            deviatoric_deformation = deformed_bond_length[iID][jID] -
-                                     undeformed_bond_length[iID][jID] -
-                                     (gamma * theta[iID] / 3) *
-                                     undeformed_bond_length[iID][jID]
-            bond_force_deviatoric_part[iID][jID] = bond_damage[iID][jID] * omega[iID][jID] *
-                                                   alpha *
-                                                   deviatoric_deformation /
-                                                   weighted_volume[iID]
-            bond_force_isotropic_part[iID][jID] = bond_damage[iID][jID] * omega[iID][jID] *
-                                                  kappa *
-                                                  theta[iID] *
-                                                  undeformed_bond_length[iID][jID] /
-                                                  weighted_volume[iID]
-        end
+function bond_forces!(bond_force_i::AbstractVector, p::PDSolidElasticParams, fields,
+                      i::Int64)
+    weighted_volume = compute_weighted_volume(fields, i)
+    fields.weighted_volume[i] = weighted_volume
+    if iszero(weighted_volume)
+        fields.dilatation[i] = 0.0
+        fill!(bond_force_i, zero(eltype(bond_force_i)))
+        return nothing
     end
+    dilatation = compute_dilatation(fields, i, weighted_volume)
+    fields.dilatation[i] = dilatation
+    alpha, gamma, kappa = symmetry_parameters(fields, i)
+    deformed_bond = fields.deformed_bond[i]
+    deformed_length = fields.deformed_bond_length[i]
+    @inbounds for q in eachindex(bond_force_i)
+        force_length = scalar_bond_force(fields, i, q, weighted_volume, dilatation,
+                                         alpha, gamma, kappa)
+        bond_force_i[q] = force_length * deformed_bond[q] / deformed_length[q]
+    end
+    return nothing
 end
 
-function elastic!(nodes::AbstractVector{Int64},
-                  undeformed_bond_length::BondScalarState{Float64},
-                  deformed_bond_length::BondScalarState{Float64},
-                  bond_damage::BondScalarState{Float64},
-                  theta::NodeScalarField{Float64},
-                  weighted_volume::NodeScalarField{Float64},
-                  omega::BondScalarState{Float64},
-                  symmetry::String,
-                  shear_modulus::Float64,
-                  bulk_modulus::Float64,
-                  bond_force_deviatoric_part::BondScalarState{Float64},
-                  bond_force_isotropic_part::BondScalarState{Float64})
-    alpha, gamma,
-    kappa = calculate_symmetry_params(symmetry, shear_modulus,
-                                      bulk_modulus)
+"""
+    compute_tangent!(tangent::ElementTangent, p::PDSolidElasticParams, fields, i::Int64)
 
-    @batch minbatch=MINBATCH for iID in nodes
-        # Calculate alpha and beta
-        if weighted_volume[iID] == 0
-            continue
-        end
+Tangent of the bond forces of point `i` with respect to the bond displacements. The bonds
+are coupled through the dilatation (`R = 1`):
 
-        deviatoric_deformation = 0.0
-        @inbounds @simd for jID in eachindex(deformed_bond_length[iID])
-            deviatoric_deformation = deformed_bond_length[iID][jID] -
-                                     undeformed_bond_length[iID][jID] -
-                                     (gamma * theta[iID] / 3) *
-                                     undeformed_bond_length[iID][jID]
-            bond_force_deviatoric_part[iID][jID] = bond_damage[iID][jID] * omega[iID][jID] *
-                                                   alpha *
-                                                   deviatoric_deformation /
-                                                   weighted_volume[iID]
-            bond_force_isotropic_part[iID][jID] = bond_damage[iID][jID] * omega[iID][jID] *
-                                                  kappa *
-                                                  theta[iID] *
-                                                  undeformed_bond_length[iID][jID] /
-                                                  weighted_volume[iID]
-        end
+- ``B_q = \\frac{d_q \\omega_q \\alpha}{m_i} n_q n_q^T + \\frac{s_q}{l_q}(I - n_q n_q^T)``, `s_q` the scalar bond force
+- ``L_q = \\frac{d_q \\omega_q L_q}{m_i} n_q``, ``P = \\kappa - \\frac{\\alpha\\gamma}{3}``
+- ``G_p = \\frac{3}{m_i} \\omega_p d_p L_p V_{j_p} n_p^T = \\partial\\theta_i / \\partial\\eta_p``
+
+`bond_forces!` must have been called for the same state (it stores `m_i` and `θ_i`).
+"""
+function compute_tangent!(tangent::ElementTangent{D,1}, p::PDSolidElasticParams, fields,
+                          i::Int64) where {D}
+    weighted_volume = fields.weighted_volume[i]
+    if iszero(weighted_volume)
+        zero_tangent!(tangent)
+        return tangent
     end
+    dilatation = fields.dilatation[i]
+    alpha, gamma, kappa = symmetry_parameters(fields, i)
+    tangent.point_tangent = SMatrix{1,1,Float64}(kappa - alpha * gamma / 3)
+    identity_matrix = SMatrix{D,D,Float64}(I)
+    @inbounds for q in eachindex(tangent.bond_stiffness)
+        direction = fields.deformed_bond[i][q] / fields.deformed_bond_length[i][q]
+        axial = direction * direction'
+        weight = bond_weight(fields, i, q) / weighted_volume
+        force_length = scalar_bond_force(fields, i, q, weighted_volume, dilatation,
+                                         alpha, gamma, kappa)
+        tangent.bond_stiffness[q] = weight * alpha * axial +
+                                    force_length / fields.deformed_bond_length[i][q] *
+                                    (identity_matrix - axial)
+        tangent.force_operator[q] = weight * fields.bond_length[i][q] * direction
+        tangent.strain_operator[q] = 3 * weight * fields.bond_length[i][q] *
+                                     fields.volume[fields.nlist[i][q]] * direction'
+    end
+    return tangent
 end
+
+has_tangent(::Type{PDSolidElasticParams}) = true
+coupling_size(::Type{PDSolidElasticParams}) = 1
+
+"``m_i = Σ_q ω_q d_q L_q² V_(j_q)``"
+function compute_weighted_volume(fields, i::Int64)
+    weighted_volume = 0.0
+    @inbounds for (q, j) in enumerate(fields.nlist[i])
+        weighted_volume += bond_weight(fields, i, q) * fields.bond_length[i][q]^2 *
+                           fields.volume[j]
+    end
+    return weighted_volume
+end
+
+"``θ_i = 3/m_i Σ_q ω_q d_q L_q (l_q - L_q) V_(j_q)``"
+function compute_dilatation(fields, i::Int64, weighted_volume::Float64)
+    weighted_extension = 0.0
+    @inbounds for (q, j) in enumerate(fields.nlist[i])
+        bond_length = fields.bond_length[i][q]
+        weighted_extension += bond_weight(fields, i, q) * bond_length *
+                              (fields.deformed_bond_length[i][q] - bond_length) *
+                              fields.volume[j]
+    end
+    return 3 * weighted_extension / weighted_volume
+end
+
+"Scalar bond force ``s_q = d_q ω_q / m_i [α (l_q - L_q) + (κ - αγ/3) θ_i L_q]``."
+@inline function scalar_bond_force(fields, i::Int64, q::Int64, weighted_volume::Float64,
+                                   dilatation::Float64, alpha, gamma, kappa)
+    bond_length = fields.bond_length[i][q]
+    extension = fields.deformed_bond_length[i][q] - bond_length
+    return bond_weight(fields, i, q) / weighted_volume *
+           (alpha * extension + (kappa - alpha * gamma / 3) * dilatation * bond_length)
+end
+
+"Influence function times bond damage, ``ω_q d_q``."
+@inline bond_weight(fields, i::Int64, q::Int64) = fields.influence_function[i][q] *
+                                                  fields.bond_damage[i][q]
+
+function symmetry_parameters(fields, i::Int64)
+    return calculate_symmetry_params(fields.symmetry,
+                                     node_value(fields.shear_modulus, i),
+                                     node_value(fields.bulk_modulus, i))
+end
+
+function zero_tangent!(tangent::ElementTangent)
+    fill!(tangent.bond_stiffness, zero(eltype(tangent.bond_stiffness)))
+    fill!(tangent.force_operator, zero(eltype(tangent.force_operator)))
+    fill!(tangent.strain_operator, zero(eltype(tangent.strain_operator)))
+    tangent.point_tangent = zero(tangent.point_tangent)
+    return tangent
+end
+
+node_value(value::Real, ::Int64) = value
+node_value(values::AbstractVector, i::Int64) = values[i]
 
 end
