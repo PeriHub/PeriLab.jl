@@ -11,6 +11,8 @@ using .....PeriLabExceptions: @abort
 using ....Zero_Energy_Control
 using .....ModuleLoader: find_registered_modules
 using ......ParameterSpec: model_parts, model_module, model_function
+include("./Fourth_Order_Tensors.jl")
+using .Fourth_Order_Tensors
 include("./Correspondence_Law.jl")
 using .Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law
 for file in find_registered_modules(@__DIR__, "register_material")
@@ -121,14 +123,16 @@ function compute_correspondence_model(nodes::AbstractVector{Int64},
                                                                                           block,
                                                                                           time,
                                                                                           dt)
+    dimension = Val(Data_Manager.get_dof())
     if has_point_laws(material)
-        @timeit_debug "points" compute_points!(nodes, point_fields(material))
+        @timeit_debug "points" compute_points!(nodes, material, dimension,
+                                               optional_fields()...)
     else
         # parts without a law per point compute on node arrays
         @timeit_debug "strain increment" compute_strain_increment!(nodes, material)
         @timeit_debug "stresses" compute_stresses!(nodes, material, time, dt)
-        @timeit_debug "bond forces" compute_bond_forces!(nodes,
-                                                         formulation_fields(material))
+        @timeit_debug "bond forces" compute_bond_forces!(nodes, material, dimension,
+                                                         optional_fields()...)
     end
     if Data_Manager.has_key("Anisotropic Force Filter")
         @timeit_debug "anisotropic bond damage" filter_failed_axes!(nodes,

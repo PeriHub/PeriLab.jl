@@ -9,6 +9,7 @@ using .....Material_Basis: hooke_matrix
 using .......Helpers: get_fourth_order, fast_mul!, get_mapping, tensor_buffer
 using StaticArrays: SMatrix, MMatrix
 import ..Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law
+using ..Fourth_Order_Tensors: voigt_to_tensor4
 export compute_stresses
 export fe_support
 export init_model
@@ -110,11 +111,11 @@ function compute_stresses(nodes::AbstractVector{Int64}, dof::Int64,
     return _elastic_stresses!(nodes, dof, strain_increment, stress_N, stress_NP1)
 end
 
-has_point_law(::Type{CorrespondenceElasticParams}) = true
+has_point_law(::Type{<:CorrespondenceElasticParams}) = true
 
 "Hooke matrix of every point (Voigt, field \"Material Gradient\")."
 function law_fields(p::CorrespondenceElasticParams, material)
-    return (hooke_matrix = Data_Manager.get_field("Material Gradient"),)
+    return (hooke_matrix = Data_Manager.get_field("Material Gradient")::Array{Float64,3},)
 end
 
 """
@@ -143,13 +144,15 @@ function point_stress(p::CorrespondenceElasticParams, fields, i::Int64,
     return SMatrix(stress_NP1)
 end
 
-"Tangent `∂σ/∂ε` of point `i`: its Hooke matrix (Voigt)."
-function point_stress_tangent(p::CorrespondenceElasticParams, fields, i::Int64, ::Val{2})
-    return SMatrix{3,3,Float64}(view(fields.hooke_matrix, i, :, :))
+"Tangent `∂σ/∂Δε` of point `i`: its Hooke matrix; independent of the preceding parts."
+function point_stress_tangent(p::CorrespondenceElasticParams, fields, i::Int64,
+                              strain_increment::SMatrix{D,D,Float64}, stress_N, stress,
+                              tangent) where {D}
+    return voigt_to_tensor4(hooke_voigt(fields.hooke_matrix, i, Val(D)), Val(D))
 end
-function point_stress_tangent(p::CorrespondenceElasticParams, fields, i::Int64, ::Val{3})
-    return SMatrix{6,6,Float64}(view(fields.hooke_matrix, i, :, :))
-end
+
+hooke_voigt(hooke, i::Int64, ::Val{2}) = SMatrix{3,3,Float64}(view(hooke, i, :, :))
+hooke_voigt(hooke, i::Int64, ::Val{3}) = SMatrix{6,6,Float64}(view(hooke, i, :, :))
 
 voigt_mapping(::Val{2}) = get_mapping(2)::SMatrix{3,2,Int64,6}
 voigt_mapping(::Val{3}) = get_mapping(3)::SMatrix{6,2,Int64,12}

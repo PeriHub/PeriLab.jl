@@ -17,9 +17,10 @@ A law (the parameter type `P` of a correspondence material part) implements
   step N+1 of point `i` from the strain increment, the stress of step N and the stress of
   the preceding parts (`stress_N` for the first part); history variables are written to
   step N+1 only
-- `point_stress_tangent(p::P, fields, i, Val(D)) -> SMatrix`: algorithmic tangent `∂σ/∂ε`
-  in Voigt notation (engineering shear strain, `3 × 3` in 2D, `6 × 6` in 3D), consistent
-  with the last `point_stress`
+- `point_stress_tangent(p::P, fields, i, strain_increment, stress_N, stress, tangent)
+  -> FourthOrder`: algorithmic tangent `∂σ_{N+1}/∂Δε` of the part from the stress of the
+  preceding parts and its tangent `tangent` (zero for the first part), consistent with
+  `point_stress` of the same arguments; writes nothing
 - `has_point_law(::Type{P}) = true`
 """
 module Correspondence_Law

@@ -70,14 +70,19 @@ end
 
 Fields and moduli the bond forces and the tangent read, loaded once per call.
 """
-function model_fields(p::BondbasedElasticParams, material)
-    return (constant = Data_Manager.get_field("Bond Based Constant"),
+function model_fields(p::BondbasedElasticParams, material, ::Val{D}) where {D}
+    return (constant = Data_Manager.get_field("Bond Based Constant")::Vector{Float64},
             youngs_modulus = material.moduli.youngs_modulus,
-            bond_length = Data_Manager.get_field("Bond Length"),
-            deformed_bond = Data_Manager.get_field("Deformed Bond Geometry", "NP1"),
-            deformed_bond_length = Data_Manager.get_field("Deformed Bond Length", "NP1"),
+            bond_length = Data_Manager.get_field("Bond Length")::BondScalarState{Float64},
+            deformed_bond = Data_Manager.get_field("Deformed Bond Geometry",
+                                                   "NP1")::BondVectorState{Float64,D},
+            deformed_bond_length = Data_Manager.get_field("Deformed Bond Length",
+                                                          "NP1")::BondScalarState{Float64},
             bond_damage = Data_Manager.get_bond_damage("NP1"),
-            bond_force = Data_Manager.get_field("Bond Forces"))
+            bond_force = Data_Manager.get_field("Bond Forces")::BondVectorState{Float64,D})
+end
+function model_fields(p::BondbasedElasticParams, material)
+    return model_fields(p, material, Val(Data_Manager.get_dof()))
 end
 
 """
@@ -98,13 +103,19 @@ function compute_model(nodes::AbstractVector{Int64},
                        block::Int64,
                        time::Float64,
                        dt::Float64)
-    @timeit "bond forces" compute_bond_forces!(nodes, p, model_fields(p, material))
+    @timeit "bond forces" compute_bond_forces!(nodes, p, material,
+                                               Val(Data_Manager.get_dof()))
     return nothing
 end
 
-# function barrier: the field types are concrete inside
+# function barrier: the fields are typed inside, their NamedTuple is not allocated
 function compute_bond_forces!(nodes::AbstractVector{Int64}, p::BondbasedElasticParams,
-                              fields)
+                              material, dimension::Val)
+    return compute_bond_forces!(nodes, p, model_fields(p, material, dimension))
+end
+
+function compute_bond_forces!(nodes::AbstractVector{Int64}, p::BondbasedElasticParams,
+                              fields::NamedTuple)
     check_deformed_bond_lengths(nodes, fields.deformed_bond_length)
     @batch minbatch=MINBATCH for i in nodes
         bond_forces!(fields.bond_force[i], p, fields, i)

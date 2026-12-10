@@ -83,20 +83,25 @@ end
 
 Fields and moduli the bond forces and the tangent read, loaded once per call.
 """
-function model_fields(p::PDSolidElasticParams, material)
-    return (nlist = Data_Manager.get_nlist(),
-            volume = Data_Manager.get_field("Volume"),
-            influence_function = Data_Manager.get_field("Influence Function"),
-            bond_length = Data_Manager.get_field("Bond Length"),
-            deformed_bond = Data_Manager.get_field("Deformed Bond Geometry", "NP1"),
-            deformed_bond_length = Data_Manager.get_field("Deformed Bond Length", "NP1"),
+function model_fields(p::PDSolidElasticParams, material, ::Val{D}) where {D}
+    return (nlist = Data_Manager.get_nlist()::BondScalarState{Int64},
+            volume = Data_Manager.get_field("Volume")::Vector{Float64},
+            influence_function = Data_Manager.get_field("Influence Function")::BondScalarState{Float64},
+            bond_length = Data_Manager.get_field("Bond Length")::BondScalarState{Float64},
+            deformed_bond = Data_Manager.get_field("Deformed Bond Geometry",
+                                                   "NP1")::BondVectorState{Float64,D},
+            deformed_bond_length = Data_Manager.get_field("Deformed Bond Length",
+                                                          "NP1")::BondScalarState{Float64},
             bond_damage = Data_Manager.get_bond_damage("NP1"),
-            bond_force = Data_Manager.get_field("Bond Forces"),
-            weighted_volume = Data_Manager.get_field("Weighted Volume"),
-            dilatation = Data_Manager.get_field("Dilatation"),
+            bond_force = Data_Manager.get_field("Bond Forces")::BondVectorState{Float64,D},
+            weighted_volume = Data_Manager.get_field("Weighted Volume")::Vector{Float64},
+            dilatation = Data_Manager.get_field("Dilatation")::Vector{Float64},
             shear_modulus = material.moduli.shear_modulus,
             bulk_modulus = material.moduli.bulk_modulus,
             symmetry = material.symmetry)
+end
+function model_fields(p::PDSolidElasticParams, material)
+    return model_fields(p, material, Val(Data_Manager.get_dof()))
 end
 
 """
@@ -117,13 +122,19 @@ function compute_model(nodes::AbstractVector{Int64},
                        block::Int64,
                        time::Float64,
                        dt::Float64)
-    @timeit "bond forces" compute_bond_forces!(nodes, p, model_fields(p, material))
+    @timeit "bond forces" compute_bond_forces!(nodes, p, material,
+                                               Val(Data_Manager.get_dof()))
     return nothing
 end
 
-# function barrier: the field types are concrete inside
+# function barrier: the fields are typed inside, their NamedTuple is not allocated
 function compute_bond_forces!(nodes::AbstractVector{Int64}, p::PDSolidElasticParams,
-                              fields)
+                              material, dimension::Val)
+    return compute_bond_forces!(nodes, p, model_fields(p, material, dimension))
+end
+
+function compute_bond_forces!(nodes::AbstractVector{Int64}, p::PDSolidElasticParams,
+                              fields::NamedTuple)
     @batch minbatch=MINBATCH for i in nodes
         bond_forces!(fields.bond_force[i], p, fields, i)
     end
