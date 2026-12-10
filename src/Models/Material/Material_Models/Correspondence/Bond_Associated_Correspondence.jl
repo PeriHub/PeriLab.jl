@@ -2,21 +2,30 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
+"""
+    Bond_Associated_Correspondence
+
+Bond-associated correspondence formulation [YangS2021](@cite): every bond is a point with
+its own deformation gradient, strain and stress. The material laws are the laws per point
+of the correspondence formulation (`Correspondence_Law`), called with a `BondPoint`.
+
+One pass per node computes, for all bonds of the node, the bond deformation gradient, the
+stress of the laws, the stress integral of the node and the bond forces.
+"""
 module Bond_Associated_Correspondence
-using LinearAlgebra: mul!
-using StaticArrays: I, @MMatrix, MMatrix, SMatrix, SVector
+
+using LinearAlgebra: Symmetric, eigen, Diagonal
+using StaticArrays: SMatrix, SVector
+using Polyester: @batch
 
 using ........Data_Manager
 using ........PeriLabExceptions: @abort
-using .........ParameterSpec: model_parts, model_module, model_function
-using ........Helpers:
-                       find_local_neighbors, invert, rotate, determinant, smat,
-                       matrix_diff!, tensor_buffer, node_tensor, each_call
-using ........Geometry:
-                        compute_strain!,
-                        compute_bond_level_rotation_tensor,
-                        compute_bond_level_deformation_gradient
+using .........ParameterSpec: model_parts
+using ........Helpers: node_tensor, with_dof, MINBATCH
 using ....Pre_Calculation.Pre_Bond_Associated_Correspondence: compute_weighted_volume!
+using ..Correspondence_Law: BondPoint, bond_law_fields, has_point_laws, all_threaded,
+                            apply_laws, point_strain, to_material_axes, to_global_axes
+
 export fields_for_local_synchronization
 export init_model
 export compute_model
@@ -24,14 +33,15 @@ export compute_model
 """
     init_model(nodes, material)
 
-Initializes the bond-associated correspondence fields.
+Initializes the bond-associated correspondence fields. All material parts must be laws
+per point (`has_point_law`).
 
-# Arguments
 - `nodes::AbstractVector{Int64}`: The block nodes.
 - `material::BlockMaterial`: The typed block material (base, moduli, symmetry).
 """
-function init_model(nodes::AbstractVector{Int64},
-                    material)
+function init_model(nodes::AbstractVector{Int64}, material)
+    has_point_laws(model_parts(material.model)) ||
+        @abort "Bond-associated correspondence needs material laws per point."
     material.base.accuracy_order === nothing ||
         Data_Manager.set_accuracy_order(material.base.accuracy_order)
 
@@ -40,7 +50,6 @@ function init_model(nodes::AbstractVector{Int64},
     Data_Manager.create_bond_tensor_state("Bond Cauchy Stress", Float64, dof)
     Data_Manager.create_constant_bond_tensor_state("Bond Strain Increment", Float64, dof)
     Data_Manager.create_constant_node_tensor_field("Integral Nodal Stress", Float64, dof)
-
     Data_Manager.create_bond_tensor_state("Bond Rotation Tensor", Float64, dof)
 
     nlist = Data_Manager.get_nlist()
@@ -49,24 +58,18 @@ function init_model(nodes::AbstractVector{Int64},
     bond_damage = Data_Manager.get_bond_damage("NP1")
     weighted_volume = Data_Manager.create_constant_node_scalar_field("Weighted Volume",
                                                                      Float64)
-
     compute_weighted_volume!(weighted_volume, nodes, nlist, volume, bond_damage, omega)
 end
 
 """
     fields_for_local_synchronization(model::String)
 
-Returns a user developer defined local synchronization. This happens before each model.
-
-
-
-# Arguments
-
+The bond deformation gradient and the stress integral read the weighted deformation
+gradient and the weighted volume of the neighbors: both are exchanged.
 """
 function fields_for_local_synchronization(model::String)
     download_from_cores = false
     upload_to_cores = true
-    # the bond deformation gradient and the stress integral read both at the neighbor;
     # created here, since the exchange needs them on every rank
     dof = Data_Manager.get_dof()
     Data_Manager.create_constant_node_tensor_field("Weighted Deformation Gradient",
@@ -78,247 +81,208 @@ function fields_for_local_synchronization(model::String)
 end
 
 """
+    compute_model(nodes, material, block, time, dt)
 
-[YangS2021](@cite)
-- Bond associated neighborhood is the overlap between nlist[iID] and nlist[nlist[iID][jID]]
-- Filter equal nodes and create a new neighborhoodlist for bond -> bond_nlist
-- calculate K, Kinv and defGrad -> already there if the neighborhood loop is in a function
-- weighted volume (sum(volume(bond_nlist))/sum(volume[nlist[iID]]))
-- global local IDs to be checked
-  -> all neighbors search for neighbors at each core
-  -> numbers are correct and it allows a change in size -> local ID is correct
+Bond forces of `nodes`: one threaded pass per node (`compute_node!`).
 """
-
-function compute_model(nodes::AbstractVector{Int64},
-                       material,
-                       block::Int64,
-                       time::Float64,
-                       dt::Float64)
-    rotation::Bool = Data_Manager.get_rotation()
-
-    dof = Data_Manager.get_dof()
-    nlist = Data_Manager.get_nlist()
-
-    bond_damage = Data_Manager.get_bond_damage("NP1")
-    horizon = Data_Manager.get_field("Horizon")
-    omega = Data_Manager.get_field("Influence Function")
-    volume = Data_Manager.get_field("Volume")
-
-    bond_length = Data_Manager.get_field("Bond Length")
-
-    bond_geometry = Data_Manager.get_field("Bond Geometry")
-    bond_length = Data_Manager.get_field("Bond Length")
-    bond_deformation = Data_Manager.get_field("Deformed Bond Geometry", "NP1")
-
-    strain_N = Data_Manager.get_field("Bond Strain", "N")
-    strain_NP1 = Data_Manager.get_field("Bond Strain", "NP1")
-
-    stress_integral = Data_Manager.get_field("Integral Nodal Stress")
-    cauchy_stress_N = Data_Manager.get_field("Cauchy Stress", "N")
-    cauchy_stress_NP1 = Data_Manager.get_field("Cauchy Stress", "NP1")
-    stress_N = Data_Manager.get_field("Bond Cauchy Stress", "N")
-    stress_NP1 = Data_Manager.get_field("Bond Cauchy Stress", "NP1")
-    strain_increment_nodal = Data_Manager.get_field("Strain Increment")
-    strain_increment = Data_Manager.get_field("Bond Strain Increment")
-    bond_force = Data_Manager.get_field("Bond Forces")
-
-    # computed in pre calculation ----------------------------------
-    gradient_weights = Data_Manager.get_field("Lagrangian Gradient Weights")
-    weighted_volume = Data_Manager.get_field("Weighted Volume")
-    deformation_gradient = Data_Manager.get_field("Weighted Deformation Gradient")
-    #---------------------------------------------------------------
-    displacements = Data_Manager.get_field("Displacements", "NP1")
-    velocity = Data_Manager.get_field("Velocity", "NP1")
-
-    ba_deformation_gradient = Data_Manager.get_field("Bond Associated Deformation Gradient")
-
-    ba_deformation_gradient = compute_bond_level_deformation_gradient(nodes,
-                                                                      nlist,
-                                                                      dof,
-                                                                      bond_geometry,
-                                                                      bond_length,
-                                                                      bond_deformation,
-                                                                      deformation_gradient,
-                                                                      ba_deformation_gradient)
-
-    ba_rotation_tensor = Data_Manager.get_field("Bond Rotation Tensor", "NP1")
-
-    compute_bond_strain(nodes,
-                        nlist,
-                        ba_deformation_gradient,
-                        strain_NP1,
-                        strain_N,
-                        strain_increment)
-
-    #matrix_diff!(strain_increment, nodes, strain_NP1, strain_N)
-    # TODO decomposition to get the rotation and large deformation in
-    # TODO store not angles, but rotation matrices, because they are computed in decomposition
-    if rotation
-        rotation_tensor = Data_Manager.get_field("Rotation Tensor")
-        ba_rotation_tensor = compute_bond_level_rotation_tensor(nodes,
-                                                                nlist,
-                                                                ba_deformation_gradient,
-                                                                ba_rotation_tensor)
-        nneighbors = Data_Manager.get_field("Number of Neighbors")
-        for iID in nodes
-            rotate(Vector{Int64}(1:nneighbors[iID]),
-                   stress_N[iID],
-                   ba_rotation_tensor[iID],
-                   false)
-            rotate(Vector{Int64}(1:nneighbors[iID]),
-                   strain_increment[iID],
-                   ba_rotation_tensor[iID],
-                   false)
-        end
-    end
-
-    # the parts of a composite have different types: a loop would box them
-    each_call(compute_stresses_ba_part!, model_parts(material.model), nodes, nlist, dof,
-              material, time, dt, strain_increment, stress_N, stress_NP1)
-
-    if rotation
-        for iID in nodes
-            rotate(Vector{Int64}(1:nneighbors[iID]),
-                   stress_NP1[iID],
-                   ba_rotation_tensor[iID],
-                   true)
-        end
-    end
-
-    stress_integral = compute_stress_integral(nodes,
-                                              dof,
-                                              nlist,
-                                              omega,
-                                              bond_damage,
-                                              volume,
-                                              weighted_volume,
-                                              bond_geometry,
-                                              bond_length,
-                                              stress_NP1,
-                                              ba_deformation_gradient,
-                                              stress_integral)
-
-    bond_force = compute_bond_forces(nodes,
-                                     nlist,
-                                     bond_geometry,
-                                     bond_length,
-                                     stress_NP1,
-                                     stress_integral,
-                                     weighted_volume,
-                                     gradient_weights,
-                                     omega,
-                                     bond_damage,
-                                     ba_deformation_gradient,
-                                     bond_force)
+function compute_model(nodes::AbstractVector{Int64}, material, block::Int64,
+                       time::Float64, dt::Float64)
+    # with_dof: the dimension is static inside, the field bundle is concrete
+    with_dof(D -> compute_nodes!(nodes, bond_point_fields(material, D, time, dt)))
+    return nothing
 end
 
-function compute_stress_integral(nodes::AbstractVector{Int64},
-                                 dof::Int64,
-                                 nlist::Union{BondScalarState{Int64},SubArray},
-                                 omega::BondScalarState{Float64},
-                                 bond_damage::BondScalarState{Float64},
-                                 volume::NodeScalarField{Float64},
-                                 weighted_volume::NodeScalarField{Float64},
-                                 bond_geometry::BondVectorState{Float64,D},
-                                 bond_length::BondScalarState{Float64},
-                                 bond_stresses::BondTensorState{Float64},
-                                 deformation_gradient::BondTensorState{Float64},
-                                 stress_integral::Array{Float64,3}) where {D}
-    for iID in nodes
-        integral = zero(SMatrix{D,D,Float64,D * D})
-        for (jID, nID) in enumerate(nlist[iID])
-            if bond_damage[iID][jID] == 0
-                continue
-            end
-            bond = bond_geometry[iID][jID]
-            # projector orthogonal to the bond, I - ξ⊗ξ/|ξ|² (dividing I by |ξ|² as well
-            # made the force depend on the length unit and the mesh size)
-            temp = I - bond * bond' ./ (bond_length[iID][jID] * bond_length[iID][jID])
+"""
+    bond_point_fields(material, Val(D), time, dt)
 
-            factor = volume[nID] *
-                     omega[iID][jID] *
-                     bond_damage[iID][jID] *
-                     (0.5 / weighted_volume[iID] + 0.5 / weighted_volume[nID])
-            # P = F S: the bond stress comes from the Green-Lagrange strain (see Correspondence)
-            integral += factor .* (deformation_gradient[iID][jID] *
-                         bond_stresses[iID][jID]) * temp
-        end
-        for j in 1:D, i in 1:D
-            stress_integral[iID, i, j] = integral[i, j]
-        end
-    end
-    return stress_integral
+Fields of the bond-associated formulation, loaded once per call, with the material parts
+and their `bond_law_fields`.
+"""
+function bond_point_fields(material, ::Val{D}, time::Float64, dt::Float64) where {D}
+    parts = model_parts(material.model)
+    return (dimension = Val(D),
+            nlist = Data_Manager.get_nlist()::BondScalarState{Int64},
+            volume = Data_Manager.get_field("Volume")::Vector{Float64},
+            influence_function = Data_Manager.get_field("Influence Function")::BondScalarState{Float64},
+            bond_damage = Data_Manager.get_bond_damage("NP1"),
+            undeformed_bond = Data_Manager.get_field("Bond Geometry")::BondVectorState{Float64,
+                                                                                       D},
+            bond_length = Data_Manager.get_field("Bond Length")::BondScalarState{Float64},
+            deformed_bond = Data_Manager.get_field("Deformed Bond Geometry",
+                                                   "NP1")::BondVectorState{Float64,D},
+            weighted_volume = Data_Manager.get_field("Weighted Volume")::Vector{Float64},
+            gradient_weights = Data_Manager.get_field("Lagrangian Gradient Weights")::BondVectorState{Float64,
+                                                                                                      D},
+            weighted_deformation_gradient = Data_Manager.get_field("Weighted Deformation Gradient")::Array{Float64,
+                                                                                                           3},
+            deformation_gradient = bond_tensors("Bond Associated Deformation Gradient",
+                                                Val(D)),
+            rotation = Data_Manager.get_rotation(),
+            rotation_tensor = bond_tensors("Bond Rotation Tensor", "NP1", Val(D)),
+            strain_N = bond_tensors("Bond Strain", "N", Val(D)),
+            strain_NP1 = bond_tensors("Bond Strain", "NP1", Val(D)),
+            strain_increment = bond_tensors("Bond Strain Increment", Val(D)),
+            stress_N = bond_tensors("Bond Cauchy Stress", "N", Val(D)),
+            stress_NP1 = bond_tensors("Bond Cauchy Stress", "NP1", Val(D)),
+            stress_integral = Data_Manager.get_field("Integral Nodal Stress")::Array{Float64,
+                                                                                     3},
+            bond_force = Data_Manager.get_field("Bond Forces")::BondVectorState{Float64,D},
+            parts = parts,
+            law_fields = map(part -> bond_law_fields(part, material, time, dt), parts))
 end
 
-#function compute_bond_strain(nodes::AbstractVector{Int64}, nlist::Union{BondScalarState{Int64},SubArray}, deformation_gradient::SubArray, strain::SubArray)
-#
-function compute_bond_strain(nodes,
-                             nlist,
-                             deformation_gradient,
-                             strain_NP1,
-                             strain_N,
-                             strain_increment)
-    strain = tensor_buffer(strain_NP1)
-    for iID in nodes
-        for jID in eachindex(nlist[iID])
-            compute_strain!(strain, deformation_gradient[iID][jID])
-            strain_NP1[iID][jID] = SMatrix(strain)
-            strain_increment[iID][jID] = strain_NP1[iID][jID] - strain_N[iID][jID]
-        end
-    end
+function bond_tensors(name::String, ::Val{D}) where {D}
+    Data_Manager.get_field(name)::BondTensorState{Float64,D,D * D}
+end
+function bond_tensors(name::String, time::String, ::Val{D}) where {D}
+    Data_Manager.get_field(name, time)::BondTensorState{Float64,D,D * D}
 end
 
-function update_Green_Langrange_strain(dt::Float64,
-                                       deformation_gradient::Matrix{Float64},
-                                       deformation_gradient_dot::Matrix{Float64},
-                                       strain::Matrix{Float64})
-    @inbounds @fastmath for m in axes(deformation_gradient, 1),
-                            n in axes(deformation_gradient_dot, 2)
-        strain_mn = zero(Float64)
-        for k in axes(deformation_gradient, 2)
-            strain_mn += deformation_gradient[m, k] * deformation_gradient_dot[k, n]
+function compute_nodes!(nodes::AbstractVector{Int64}, fields::NamedTuple)
+    if all_threaded(fields.parts)
+        @batch minbatch=MINBATCH for i in nodes
+            compute_node!(fields, i)
         end
-        strain[m, n] += strain_mn * dt * 0.5
-        strain[n, m] += strain_mn * dt * 0.5
-    end
-end
-
-function compute_bond_forces(nodes::AbstractVector{Int64},
-                             nlist::Union{BondScalarState{Int64},SubArray},
-                             bond_geometry::BondVectorState{Float64,D},
-                             bond_length,
-                             bond_stress,
-                             integral_nodal_stress::Array{Float64,3},
-                             weighted_volume,
-                             gradient_weights,
-                             omega,
-                             bond_damage,
-                             deformation_gradient,
-                             bond_forces) where {D}
-    for iID in nodes
-        integral = node_tensor(integral_nodal_stress, iID, Val(D))
-        for (jID, nID) in enumerate(nlist[iID])
-            if bond_damage[iID][jID] == 0
-                continue
-            end
-            force = integral * SVector{D,Float64}(gradient_weights[iID][jID])
-            bond_forces[iID][jID] = force +
-                                    bond_damage[iID][jID] * omega[iID][jID] /
-                                    (weighted_volume[iID] * bond_length[iID][jID] *
-                                     bond_length[iID][jID]) .*
-                                    (deformation_gradient[iID][jID] *
-                                     bond_stress[iID][jID]) *
-                                    bond_geometry[iID][jID]
+    else
+        for i in nodes
+            compute_node!(fields, i)
         end
     end
-    return bond_forces
+    return nothing
 end
 
-function compute_stresses_ba_part!(part, nodes, nlist, dof::Int64, material, time::Float64,
-                                   dt::Float64, strain_increment, stress_N, stress_NP1)
-    model_function(part, Val(:compute_stresses_ba))(nodes, nlist, dof, part, material,
-                                                    time, dt, strain_increment, stress_N,
-                                                    stress_NP1)
+"""
+    compute_node!(fields, i)
+
+Stresses of all bonds of node `i` with the stress integral of the node
+(`bond_stresses!`) and its bond forces. Writes only bond values of `i` and the stress
+integral of `i`.
+"""
+function compute_node!(fields, i::Int64)
+    integral = bond_stresses!(fields, i, fields.dimension)
+    store_tensor!(fields.stress_integral, i, integral)
+    bond_forces!(fields, i, integral)
+    return nothing
+end
+
+"""
+    bond_stresses!(fields, i, Val(D)) -> stress integral
+
+For every bond `q` of node `i`: the bond deformation gradient, the Green-Lagrange strain
+and its increment, and the stress of the laws (in the axes of the bond rotation tensor with
+material orientations). Returns the stress integral of the node (`integral_term`).
+"""
+function bond_stresses!(fields, i::Int64, dimension::Val{D}) where {D}
+    integral = zero(SMatrix{D,D,Float64,D * D})
+    F_i = node_tensor(fields.weighted_deformation_gradient, i, dimension)
+    @inbounds for (q, j) in enumerate(fields.nlist[i])
+        F_j = node_tensor(fields.weighted_deformation_gradient, j, dimension)
+        F = bond_deformation_gradient(F_i, F_j, fields.undeformed_bond[i][q],
+                                      fields.deformed_bond[i][q],
+                                      fields.bond_length[i][q])
+        fields.deformation_gradient[i][q] = F
+        strain = point_strain(F, false)
+        rotation = bond_rotation!(fields, i, q, F)
+        strain_increment = to_material_axes(strain - fields.strain_N[i][q], rotation)
+        stress_N = to_material_axes(fields.stress_N[i][q], rotation)
+        stress = apply_laws(fields.parts, fields.law_fields, BondPoint(i, q),
+                            strain_increment, stress_N, stress_N)
+        fields.strain_NP1[i][q] = strain
+        fields.strain_increment[i][q] = strain_increment
+        stress = to_global_axes(stress, rotation)
+        fields.stress_NP1[i][q] = stress
+        # first Piola-Kirchhoff stress: the bond stress comes from the Green-Lagrange strain
+        integral += integral_term(fields, i, q, j, F * stress)
+    end
+    return integral
+end
+
+"""
+    bond_deformation_gradient(F_i, F_j, ξ, y, L)
+
+`F̄ + (y - F̄ ξ) ξᵀ / L²` with the mean `F̄ = (F_i + F_j)/2` of the weighted deformation
+gradients of both nodes: the mean, corrected to map the bond `ξ` onto the deformed
+bond `y`.
+"""
+@inline function bond_deformation_gradient(F_i::SMatrix{D,D,Float64},
+                                           F_j::SMatrix{D,D,Float64},
+                                           undeformed_bond::SVector{D,Float64},
+                                           deformed_bond::SVector{D,Float64},
+                                           bond_length::Float64) where {D}
+    mean = 0.5 * (F_i + F_j)
+    correction = (deformed_bond - mean * undeformed_bond) / (bond_length * bond_length)
+    return mean + correction * undeformed_bond'
+end
+
+"""
+    bond_rotation!(fields, i, q, F)
+
+Rotation tensor `R = V⁻¹ F` of the polar decomposition of the bond deformation gradient
+(stored as "Bond Rotation Tensor"), or `nothing` without material orientations.
+"""
+@inline function bond_rotation!(fields, i::Int64, q::Int64, F::SMatrix)
+    fields.rotation || return nothing
+    rotation = polar_rotation(F)
+    fields.rotation_tensor[i][q] = rotation
+    return rotation
+end
+
+"`R = V⁻¹ F` with the left stretch tensor `V = √(F Fᵀ)`."
+function polar_rotation(F::SMatrix{D,D,Float64}) where {D}
+    decomposition = eigen(Symmetric(F * F'))
+    vectors = decomposition.vectors
+    inverse_stretch = vectors * Diagonal(1 ./ sqrt.(decomposition.values)) * vectors'
+    return inverse_stretch * F
+end
+
+"""
+    integral_term(fields, i, q, j, P)
+
+Term of bond `q` (neighbor `j`) in the stress integral of node `i`:
+`V_j ω_q d_q (1/(2m_i) + 1/(2m_j)) P (I - ξ ξᵀ/L²)` with the first Piola-Kirchhoff stress
+`P = F σ` of the bond and the weighted volumes `m`; zero for broken bonds.
+"""
+@inline function integral_term(fields, i::Int64, q::Int64, j::Int64,
+                               piola::SMatrix{D,D,Float64}) where {D}
+    damage = fields.bond_damage[i][q]
+    damage == 0 && return zero(piola)
+    bond = fields.undeformed_bond[i][q]
+    bond_length = fields.bond_length[i][q]
+    factor = fields.volume[j] * fields.influence_function[i][q] * damage *
+             (0.5 / fields.weighted_volume[i] + 0.5 / fields.weighted_volume[j])
+    # P (I - ξ ξᵀ/L²) = P - (P ξ) ξᵀ/L²
+    return factor * (piola - (piola * bond) * (bond / (bond_length * bond_length))')
+end
+
+"""
+    bond_forces!(fields, i, integral)
+
+`t_q = S w_q + d_q ω_q/(m_i L_q²) F_q σ_q ξ_q` with the stress integral `S` of node `i` and
+the Lagrangian gradient weights `w_q`; zero for broken bonds.
+"""
+function bond_forces!(fields, i::Int64, integral::SMatrix{D,D,Float64}) where {D}
+    bond_force = fields.bond_force[i]
+    @inbounds for q in eachindex(bond_force)
+        damage = fields.bond_damage[i][q]
+        if damage == 0
+            bond_force[q] = zero(SVector{D,Float64})
+            continue
+        end
+        bond_length = fields.bond_length[i][q]
+        factor = damage * fields.influence_function[i][q] /
+                 (fields.weighted_volume[i] * bond_length * bond_length)
+        # F σ ξ as two matrix-vector products
+        bond_force[q] = integral * fields.gradient_weights[i][q] +
+                        factor * (fields.deformation_gradient[i][q] *
+                         (fields.stress_NP1[i][q] * fields.undeformed_bond[i][q]))
+    end
+    return nothing
+end
+
+function store_tensor!(field::Array{Float64,3}, i::Int64, tensor::SMatrix{D,D}) where {D}
+    @inbounds for n in 1:D, m in 1:D
+        field[i, m, n] = tensor[m, n]
+    end
     return nothing
 end
 

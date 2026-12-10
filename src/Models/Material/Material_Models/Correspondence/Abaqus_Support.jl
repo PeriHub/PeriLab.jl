@@ -19,21 +19,29 @@ export NodeValues, NodeTensors, copy_values!, store_values!, register_subroutine
        material_name, copy_node_values!, store_node_values!, copy_voigt!, voigt_tensor,
        copy_tensor3!, copy_vector3!
 
+const LIBRARIES = Dict{String,String}()
 const SUBROUTINES = Dict{Tuple{String,Symbol},Ptr{Cvoid}}()
 const MATERIAL_NAMES = Dict{String,Cstring}()
 
 """
     register_subroutine!(key, file, symbol)
 
-Loads the library `file` and stores the address of `symbol` (e.g. `:umat_`) for
-`subroutine(key, symbol)`; `key` is the file name of the input deck.
+Stores the library `file` of the subroutine `symbol` (e.g. `:umat_`) for
+`subroutine(key, symbol)`; `key` is the file name of the input deck. The library is
+loaded at the first call of `subroutine`, not at the initialization.
 """
 function register_subroutine!(key::String, file::String, symbol::Symbol)
-    SUBROUTINES[(key, symbol)] = dlsym(dlopen(file), symbol)
+    LIBRARIES[key] = file
+    delete!(SUBROUTINES, (key, symbol))
     return nothing
 end
 
-subroutine(key::String, symbol::Symbol) = SUBROUTINES[(key, symbol)]
+"Address of the subroutine `symbol` of the library registered under `key`."
+function subroutine(key::String, symbol::Symbol)
+    return get!(SUBROUTINES, (key, symbol)) do
+        dlsym(dlopen(LIBRARIES[key]), symbol)
+    end
+end
 
 """
     register_material_name!(name)

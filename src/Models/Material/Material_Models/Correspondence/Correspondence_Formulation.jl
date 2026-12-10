@@ -136,11 +136,8 @@ end
 
 "Whether every material part is a law per point (`has_point_law`)."
 function has_point_laws(material)
-    return all(part -> has_point_law(typeof(part)), model_parts(material.model))
+    return has_point_laws(model_parts(material.model))
 end
-
-"Whether the points of all parts may be computed in parallel threads (`threaded_law`)."
-all_threaded(parts::Tuple) = all(part -> threaded_law(typeof(part)), parts)
 
 """
     point_fields(material, Val(D), time, dt)
@@ -204,50 +201,11 @@ function compute_point!(bond_force_i::AbstractVector{<:SVector{D}}, fields,
     return nothing
 end
 
-"Stress after the laws of all parts, in order; each part gets the stress of the preceding."
-apply_laws(::Tuple{}, ::Tuple{}, i::Int64, strain_increment, stress_N, stress) = stress
-function apply_laws(parts::Tuple, law_fields::Tuple, i::Int64, strain_increment,
-                    stress_N, stress)
-    stress = point_stress(first(parts), first(law_fields), i, strain_increment, stress_N,
-                          stress)
-    return apply_laws(Base.tail(parts), Base.tail(law_fields), i, strain_increment,
-                      stress_N, stress)
-end
-
-"""
-    point_strain(F, linear_strain)
-
-Green-Lagrange strain `½(FᵀF - I)`, or the linear strain `½(F + Fᵀ) - I`.
-"""
-function point_strain(F::SMatrix{D,D,Float64}, linear_strain::Bool) where {D}
-    strain = MMatrix{D,D,Float64}(undef)
-    @inbounds for n in 1:D, m in 1:D
-        if linear_strain
-            strain[m, n] = 0.5 * (F[m, n] + F[n, m]) - (m == n ? 1.0 : 0.0)
-        else
-            value = m == n ? -1.0 : 0.0
-            for k in 1:D
-                value += F[k, m] * F[k, n]
-            end
-            strain[m, n] = 0.5 * value
-        end
-    end
-    return SMatrix(strain)
-end
-
 point_rotation(::Nothing, i::Int64, ::Val{D}) where {D} = nothing
 function point_rotation(rotation_tensor, i::Int64, ::Val{D}) where {D}
     node_tensor(rotation_tensor,
                 i, Val(D))
 end
-
-"`R T Rᵀ`: tensor in the material axes of the rotation tensor `R`."
-to_material_axes(tensor::SMatrix, ::Nothing) = tensor
-to_material_axes(tensor::SMatrix, rotation::SMatrix) = rotation * tensor * rotation'
-
-"`Rᵀ T R`: tensor of the material axes in the global axes."
-to_global_axes(tensor::SMatrix, ::Nothing) = tensor
-to_global_axes(tensor::SMatrix, rotation::SMatrix) = rotation' * tensor * rotation
 
 function store_tensor!(field::AbstractArray{Float64,3}, i::Int64,
                        tensor::SMatrix{D,D}) where {D}
@@ -376,28 +334,6 @@ function law_tangent(fields, i::Int64, ::Val{D}) where {D}
     tangent = chain_tangents(fields.parts, fields.law_fields, i, strain_increment,
                              stress_N, stress_N, zero_tensor4(Val(D)))
     return to_global_axes(tangent, rotation)
-end
-
-"""
-    chain_tangents(parts, law_fields, i, strain_increment, stress_N, stress, tangent)
-
-Tangent after the laws of all parts: each part gets the stress of the preceding parts and
-its tangent. The stresses are recomputed with `point_stress`, which writes the same
-history values of step N+1 as `compute_point!`.
-"""
-function chain_tangents(::Tuple{}, ::Tuple{}, i::Int64, strain_increment, stress_N,
-                        stress, tangent)
-    return tangent
-end
-function chain_tangents(parts::Tuple, law_fields::Tuple, i::Int64, strain_increment,
-                        stress_N, stress, tangent)
-    part, part_fields = first(parts), first(law_fields)
-    tangent = point_stress_tangent(part, part_fields, i, strain_increment, stress_N,
-                                   stress, tangent)
-    isempty(Base.tail(parts)) && return tangent
-    stress = point_stress(part, part_fields, i, strain_increment, stress_N, stress)
-    return chain_tangents(Base.tail(parts), Base.tail(law_fields), i, strain_increment,
-                          stress_N, stress, tangent)
 end
 
 "`C_ijkl = R_ai R_bj R_ck R_dl C'_abcd`: fourth order tensor of the material axes in the global axes."

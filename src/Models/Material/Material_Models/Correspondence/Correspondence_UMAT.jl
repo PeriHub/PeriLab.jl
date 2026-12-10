@@ -141,6 +141,8 @@ Initializes the model fields of `nodes`.
 """
 function init_model(nodes::AbstractVector{Int64}, p::CorrespondenceUMATParams, material,
                     block::Int64)
+    material.base.bond_associated &&
+        @abort "Correspondence UMAT not yet implemented for bond associated."
     num_state_vars::Int64 = something(p.number_of_state_variables, 1)
     file = joinpath(pwd(), Data_Manager.get_directory(), p.file)
     global umat_file_path = file
@@ -363,30 +365,6 @@ function point_stress_tangent(p::CorrespondenceUMATParams, fields, i::Int64,
                               strain_increment::SMatrix{D,D,Float64}, stress_N, stress,
                               tangent) where {D}
     return voigt_to_tensor4(node_voigt_matrix(fields.tangent, i, Val(D)), Val(D))
-end
-
-"""
-    compute_stresses_ba(nodes, nlist, dof, p, material, time, dt, strain_increment, stress_N, stress_NP1)
-
-Computes the bond-associated stresses of `nodes`.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: The block nodes.
-- `nlist`: The neighborhood list.
-- `dof::Int64`: Degrees of freedom.
-- `p`: The model parameters (the model's `@params` struct).
-- `material::BlockMaterial`: The typed block material (base, moduli, symmetry).
-- `time::Float64`: The current time.
-- `dt::Float64`: The current time step.
-- `strain_increment`: Strain increment.
-- `stress_N`: Stress of step N.
-- `stress_NP1`: Stress of step N+1, updated in place.
-"""
-function compute_stresses_ba(nodes, nlist, dof::Int64, p::CorrespondenceUMATParams,
-                             material,
-                             time::Float64, dt::Float64, strain_increment, stress_N,
-                             stress_NP1)
-    @abort "Correspondence UMAT not yet implemented for bond associated."
 end
 
 """

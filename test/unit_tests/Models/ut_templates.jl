@@ -11,9 +11,12 @@ const UT_MF = PeriLab.Solver_Manager.Model_Factory
 # argument types of the single method of `f`, with the model's own parameter
 # struct `P` replaced by :params
 function ut_signature(f, P)
-    ms = collect(methods(f))
+    # the methods of the model: functions of the law interface have one per law
+    signatures = [Base.unwrap_unionall(m.sig).parameters for m in methods(f)]
+    ms = filter(parameters -> any(T -> T === P, parameters), signatures)
+    isempty(ms) && (ms = signatures)
     @test length(ms) == 1
-    return [T === P ? :params : T for T in ms[1].sig.parameters[2:end]]
+    return [T === P ? :params : T for T in ms[1][2:end]]
 end
 
 # the template accepts every call the real model gets, function by function
@@ -54,30 +57,18 @@ end
     CE = C.Correspondence_Elastic
     ut_same_interface(CT, CT.CorrespondenceTemplateParams, CE,
                       CE.CorrespondenceElasticParams,
-                      (:init_model, :compute_stresses, :compute_stresses_ba,
+                      (:init_model, :law_fields, :point_stress, :point_stress_tangent,
                        :fields_for_local_synchronization))
     @test !CT.fe_support()
     p = CT.CorrespondenceTemplateParams()
+    @test C.Correspondence_Law.has_point_law(typeof(p))
     material = typed_block_material(Dict("Material Model" => "Correspondence Elastic",
                                          "Bulk Modulus" => 1.0, "Shear Modulus" => 1.0))
     CT.init_model(UT_NODES, p, material, 1)
-    stress_NP1 = zeros(1, 2, 2)
-    stress_NP1[1, :, 1] = [-1, 2.2]
-    vec = CT.compute_stresses(Vector{Int64}(1:1), 2, p, material, 0.0, 0.0, ones(1, 2, 2),
-                              zeros(1, 2, 2), stress_NP1)
-    @test vec === stress_NP1
-    @test vec[1, :, 1] == [-1, 2.2]
-    @test_logs (:error,
-                "Correspondence Template not yet implemented for bond associated.") @test_throws PeriLab.PeriLabError CT.compute_stresses_ba(Vector{Int64}(1:1),
-                                                                                                                                             [[1]],
-                                                                                                                                             2,
-                                                                                                                                             p,
-                                                                                                                                             material,
-                                                                                                                                             0.0,
-                                                                                                                                             0.0,
-                                                                                                                                             nothing,
-                                                                                                                                             nothing,
-                                                                                                                                             nothing)
+    fields = CT.law_fields(p, material, 0.0, 0.0)
+    stress = [-1.0 0.0; 2.2 0.0]
+    @test CT.point_stress(p, fields, 1, ones(2, 2), zeros(2, 2), stress) === stress
+    @test CT.point_stress_tangent(p, fields, 1, ones(2, 2), zeros(2, 2), stress, 0.0) == 0.0
     CT.fields_for_local_synchronization("Material Model")
 end
 

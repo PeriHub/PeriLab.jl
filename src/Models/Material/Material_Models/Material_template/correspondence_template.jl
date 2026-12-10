@@ -5,9 +5,8 @@
 module Correspondence_template
 
 using .......Data_Manager
-using .......PeriLabExceptions: @abort
 using .......ParameterSpec: @params, register_material
-export compute_stresses
+import ..Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law
 export fe_support
 export init_model
 export fields_for_local_synchronization
@@ -20,10 +19,13 @@ moduli, … are in `material.base` / `material.moduli`). Register it under your 
 name by uncommenting `__init__`. Put the copy in `Material_Models/Correspondence`: the
 models defined there run in the correspondence formulation. The template stays
 unregistered so that a copy never collides with it.
+
+A correspondence material is a law per point (see `Correspondence_Law`): the
+formulation computes strains, rotations and bond forces, the law only the stress of one
+point (a node, or a bond in the bond-associated formulation).
 """
 @params "Template of a correspondence material; copy it to add a new correspondence material" struct CorrespondenceTemplateParams
 end
-
 # __init__() = register_material("Correspondence Template", CorrespondenceTemplateParams)
 
 """
@@ -31,16 +33,7 @@ end
 
 Gives the information if the material supports the FEM part of PeriLab
 
-# Arguments
-
-# Returns
 - bool: true - for FEM support; false - for no FEM support
-
-Example:
-```julia
-println(fe_support())
-false
-```
 """
 function fe_support()
     return false
@@ -49,9 +42,9 @@ end
 """
   init_model(nodes::AbstractVector{Int64}, p::CorrespondenceTemplateParams, material, block::Int64)
 
-Initializes the material model.
+Creates the fields of the law (e.g. history variables with `create_node_scalar_field`;
+for the bond-associated formulation, `material.base.bond_associated`, bond fields).
 
-# Arguments
   - `nodes::AbstractVector{Int64}`: List of block nodes.
   - `p::CorrespondenceTemplateParams`: The model parameters.
   - `material::BlockMaterial`: The typed block material (base, moduli, symmetry).
@@ -61,67 +54,48 @@ function init_model(nodes::AbstractVector{Int64}, p::CorrespondenceTemplateParam
                     block::Int64)
 end
 
+has_point_law(::Type{<:CorrespondenceTemplateParams}) = true
+
 """
-    compute_stresses(nodes::AbstractVector{Int64}, dof::Int64, p::CorrespondenceTemplateParams, material, time::Float64, dt::Float64, strain_increment, stress_N, stress_NP1)
+    law_fields(p::CorrespondenceTemplateParams, material, time, dt)
 
-Calculates the stresses of the material. This template has to be copied, the file renamed and edited by the user to create a new material. Additional files can be called from here using include and `import .any_module` or `using .any_module`.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: List of block nodes.
-- `dof::Int64`: Degrees of freedom
-- `p::CorrespondenceTemplateParams`: The model parameters.
-- `material::BlockMaterial`: The typed block material (base, moduli, symmetry).
-- `time::Float64`: The current time.
-- `dt::Float64`: The current time step.
-- `strain_increment`: Strain increment.
-- `stress_N`: Stress of step N.
-- `stress_NP1`: Stress of step N+1.
-# Returns
-- `stress_NP1`: updated stresses
-
-Example:
-```julia
-```
+Fields the law reads or writes, loaded once per call. Assert concrete field types
+(`::Vector{Float64}`, `::Array{Float64,3}`): the formulation does not allocate then.
 """
-function compute_stresses(nodes::AbstractVector{Int64},
-                          dof::Int64,
-                          p::CorrespondenceTemplateParams,
-                          material,
-                          time::Float64,
-                          dt::Float64,
-                          strain_increment::AbstractArray{Float64},
-                          stress_N::AbstractArray{Float64},
-                          stress_NP1::AbstractArray{Float64})
-    @info "Register your model name with register_material in __init__()."
-    @info "You can call your routine within the yaml file."
-    @info "Fill the compute_model() and init_model() function."
-    @info "The Data_Manager, p and material hold all you need to solve your problem on material level."
-    @info "Add own files and refer to them. If a module does not exist. Add it to the project or contact the developer."
-    return stress_NP1
+function law_fields(p::CorrespondenceTemplateParams, material, time::Float64, dt::Float64)
+    return (;)
 end
 
-function compute_stresses_ba(nodes,
-                             nlist,
-                             dof::Int64,
-                             p::CorrespondenceTemplateParams,
-                             material,
-                             time::Float64,
-                             dt::Float64,
-                             strain_increment,
-                             stress_N,
-                             stress_NP1)
-    @abort "Correspondence Template not yet implemented for bond associated."
+"""
+    point_stress(p::CorrespondenceTemplateParams, fields, point, strain_increment, stress_N, stress)
+
+Stress of step N+1 of `point` (in material axes, `SMatrix`) from the strain increment,
+the stress of step N and the stress `stress` of the preceding material parts. Read node
+values at `node_of(point)`, history values with `history(field, point)` and write them
+with `store_history!(field, point, value)` (step N+1 only). This template keeps the
+stress of the preceding parts.
+"""
+function point_stress(p::CorrespondenceTemplateParams, fields, point, strain_increment,
+                      stress_N, stress)
+    return stress
+end
+
+"""
+    point_stress_tangent(p::CorrespondenceTemplateParams, fields, point, strain_increment, stress_N, stress, tangent)
+
+Algorithmic tangent `∂σ_{N+1}/∂Δε` (fourth order tensor, see `Fourth_Order_Tensors`) from
+the tangent `tangent` of the preceding parts; consistent with `point_stress`. Without a
+tangent, define `has_law_tangent(::Type{<:CorrespondenceTemplateParams}) = false` instead.
+"""
+function point_stress_tangent(p::CorrespondenceTemplateParams, fields, point,
+                              strain_increment, stress_N, stress, tangent)
+    return tangent
 end
 
 """
     fields_for_local_synchronization(model::String)
 
 Returns a user developer defined local synchronization. This happens before each model.
-
-
-
-# Arguments
-
 """
 function fields_for_local_synchronization(model::String)
     # download_from_cores = false

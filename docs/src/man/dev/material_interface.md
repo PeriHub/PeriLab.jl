@@ -267,17 +267,37 @@ an additional bond force), not through the law.
 `Correspondence_Law.jl` declares the interface; a correspondence material part implements
 
 ```julia
-has_point_law(::Type{MyParams}) = true
-law_fields(p::MyParams, material)                                    -> NamedTuple
-point_stress(p::MyParams, fields, i, strain_increment, stress_N, stress) -> SMatrix
-point_stress_tangent(p::MyParams, fields, i, Val(D))                 -> SMatrix (Voigt)
+has_point_law(::Type{<:MyParams}) = true
+law_fields(p::MyParams, material, time, dt)                                -> NamedTuple
+point_stress(p::MyParams, fields, point, strain_increment, stress_N, stress) -> SMatrix
+point_stress_tangent(p::MyParams, fields, point, strain_increment, stress_N, stress,
+                     tangent)                                              -> FourthOrder
 ```
 
-The law works in material axes only; strain increment and stress of step N come rotated,
-the formulation rotates the result back. `stress` is the stress of the preceding parts of
-a composite (`stress_N` for the first). The tangent is the algorithmic `∂σ/∂ε` in Voigt
-notation with engineering shear strain. Correspondence Elastic: `σ = σ_N + C : Δε`,
-tangent `C` (its Hooke matrix, field "Material Gradient").
+and optionally `bond_law_fields` (fields for bond points, see below),
+`threaded_law(::Type{<:MyParams}) = false` (points computed serially, e.g. a Fortran
+subroutine that need not be thread safe) and `has_law_tangent(::Type{<:MyParams}) = false`
+(no tangent, e.g. VUMAT). `Material_template/correspondence_template.jl` is the starting
+point for a new law.
+
+- The law works in material axes only; strain increment and stress of step N come
+  rotated, the formulation rotates the result back.
+- `stress` is the stress of the preceding parts of a composite (`stress_N` for the first);
+  `apply_laws` calls the parts in order, `chain_tangents` chains their tangents.
+- `point` is a node index or a `BondPoint(node, bond)`. Node values are read at
+  `node_of(point)`, history values with `history(field, point)` and
+  `store_history!(field, point, value)` (step N+1 only).
+- The tangent is the algorithmic `∂σ_{N+1}/∂Δε` as fourth order tensor.
+
+| Law | Stress | Tangent |
+|---|---|---|
+| Elastic | `σ_N + C : Δε` (Hooke matrix "Material Gradient", engineering shear) | `C` |
+| Plastic | J2 radial return of the trial stress of the preceding parts | `(ℙᵥ + β (ℙ_dev − n ⊗ n)) : C_trial`, `β = √(2/3) σ_y/|s|` |
+| UMAT | `UMAT` per point (serial), `STRESS` starts from `σ_N` | `DDSDDE` |
+| VUMAT | `VUMAT` per point, `nblock = 1` (serial) | none |
+
+The Abaqus subroutines are resolved once (`Abaqus_Support.subroutine`, the library is
+loaded at the first call), their buffers are allocated at the initialization.
 
 #### Computation
 
@@ -285,12 +305,14 @@ tangent `C` (its Hooke matrix, field "Material Gradient").
 
 1. `Zero_Energy_Control.compute_zero_energy_control`: updates the stiffness `Z = C : K⁻¹`
    (threaded); the control forces are part of the bond forces
-2. if all parts have a law per point: `compute_points!`, one threaded pass, per point
-   `compute_point!`: strain (Green-Lagrange or `Linear Strain`) from the deformation
-   gradient of the pre-calculation, increment, rotation into the material axes, laws of
-   all parts (`apply_laws`), rotation back, `bond_forces!`
-3. otherwise (parts on node arrays: Plastic, UMAT, VUMAT until they are converted):
-   `compute_strain_increment!`, `compute_stresses!`, `compute_bond_forces!`
+2. if all parts have a law per point: `compute_points!`, one pass (threaded unless a part
+   is not `threaded_law`), per point `compute_point!`: strain (Green-Lagrange or
+   `Linear Strain`) from the deformation gradient of the pre-calculation, increment,
+   rotation into the material axes, laws of all parts (`apply_laws`), rotation back,
+   `bond_forces!`
+3. otherwise (a part without a law per point, e.g. an array based licensed law):
+   `compute_strain_increment!`, `compute_stresses!` (parts with a law per point run it
+   point by point), `compute_bond_forces!`
 
 The bond forces of a point are
 
@@ -322,6 +344,27 @@ the stress part, not the control part. `𝔸` of the elastic update `S = S_N + C
 `tangent_buffer(Val(D))`, `tangent_fields(material)` and
 `compute_tangent!(tangent, fields, i)` provide the tangent; `tangent_available(material)`
 is true for a single material part with a law per point, with or without orientation.
+
+### Bond-associated correspondence (implemented)
+
+Every bond `q` of a node is a point (`BondPoint(i, q)`); the laws are the same, with
+`bond_law_fields` (Plastic stores its history in bond fields). `Bond_Associated_Correspondence.compute_model`
+does one threaded pass per node, `compute_node!`:
+
+1. `bond_stresses!`: per bond the deformation gradient
+   `F_q = F̄ + (y_q − F̄ ξ_q) ξ_qᵀ/L_q²` (`F̄`: mean of the weighted deformation gradients
+   of both nodes), Green-Lagrange strain, laws, and the stress integral
+   `S = Σ_q V_j ω_q d_q (1/(2m_i) + 1/(2m_j)) F_q σ_q (I − ξ_q ξ_qᵀ/L_q²)`
+2. `bond_forces!`: `t_q = S w_q + d_q ω_q/(m_i L_q²) F_q σ_q ξ_q` (`w_q`: Lagrangian
+   gradient weights); zero for broken bonds
+
+A tangent is not implemented yet. UMAT and VUMAT abort for bond-associated materials (as
+before).
+
+!!! note "Shear strain of bond-associated Elastic"
+    Before, bond-associated Correspondence Elastic multiplied the Hooke matrix (engineering
+    shear) with the tensor shear strain, i.e. with half the shear stiffness. It now uses
+    the law of the point based formulation, `2 ε_12`.
 
 ## Linear models
 
@@ -428,6 +471,31 @@ by Young's modulus). Correspondence computes strain, stress and bond forces (wit
 control forces) of a point in one threaded pass instead of serial passes over all nodes
 and two over all bonds.
 
+Smaller lattice (20³ points, 0.82 million bonds), `compute_model` incl. allocations per
+call, against `main`:
+
+| Model | Threads | `main` | now | `main` bytes | now bytes |
+|---|---|---|---|---|---|
+| Bond-based Elastic | 1 | 2.73 ms | 2.27 ms | 0 | 0 |
+| PD Solid Elastic | 1 | 7.01 ms | 5.41 ms | 0 | 0 |
+| Correspondence Elastic | 1 | 5.21 ms | 4.23 ms | 0 | 0 |
+| Correspondence Elastic + Plastic | 1 | 6.32 ms | 4.61 ms | 640000 | 0 |
+| Bond-associated Elastic | 1 | 55.7 ms | 51.7 ms | 512256 | 0 |
+| Bond-associated Elastic | 4 | 56.5 ms | 18.4 ms | 512256 | 448 |
+
+UMAT and VUMAT compute without allocations as well. With more than one thread, every
+`@batch` loop allocates a few hundred bytes per call, independent of the number of nodes
+(Polyester boxes captured objects that are not strided arrays).
+
+### Allocation-free field bundles
+
+- Load fields with concrete type assertions (`::Vector{Float64}`, `::Array{Float64,3}`,
+  `::BondVectorState{Float64,D}`) behind a function barrier on `Val(D)` (`with_dof`).
+- Fields that exist only with some options are wrapped in a concrete type
+  (`Optional{T}`), not stored as `Union{Nothing,T}` in a `NamedTuple`.
+- Small `SMatrix` helpers called per bond are `@inline`: otherwise their arguments and
+  results go through memory (the bond deformation gradient took twice as long).
+
 !!! warning "`Val(D)` in `@batch` loops"
     `@batch` passes the static parameter `D` of the enclosing function as a value; a
     `Val(D)` inside the loop body then dispatches in every iteration (the zero energy
@@ -452,7 +520,8 @@ and two over all bonds.
    distribution weights; static solver against the point path.
 5. ✓ Correspondence formulation (forces and control per point, tangent with `F`).
    ✓ Material law interface per point with Correspondence Elastic, orientations.
-   Next: Plastic (`radial_return` of `Material_Tangents.jl`), UMAT/VUMAT, bond-associated.
+   ✓ Plastic, UMAT, VUMAT as laws per point.
+   ✓ Bond-associated correspondence on the same laws (tangent open).
 6. IGA-PD formulation (control points as degrees of freedom), from the `IGA_PD` prototypes.
 7. Split into PeriLab and licensed modules.
 8. ✓ Add this page to `docs/make.jl` under *Development*.
@@ -468,3 +537,6 @@ and two over all bonds.
   control points in the explicit path.
 - **Matrix-free `K u`** for `Matrix_Verlet` without an assembled matrix.
 - **Licensing split** (step 7).
+- **Bond-associated tangent**: per bond point; the integral couples all bonds of a node.
+- **Dependent elastic moduli**: Correspondence Elastic reads the Hooke matrix of the
+  initialization; tables over node fields do not update it (point and bond-associated).

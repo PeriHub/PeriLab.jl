@@ -6,12 +6,13 @@ module Correspondence_Plastic
 using ......Data_Manager
 using .......ParameterSpec: @params, Dependent, register_material, value
 using ......PeriLabExceptions: @abort
-using .....Material_Basis:
-                           flaw_function, get_von_mises_yield_stress,
-                           compute_deviatoric_and_spherical_stresses, hooke_matrix
+using .....Material_Basis: flaw_function, hooke_matrix
 using LinearAlgebra
 using StaticArrays
-import ..Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law
+import ..Correspondence_Law: law_fields, bond_law_fields, point_stress,
+                             point_stress_tangent,
+                             has_point_law
+using ..Correspondence_Law: node_of, history, store_history!
 using ..Fourth_Order_Tensors: FourthOrder, contract, outer, volumetric_projector,
                               deviatoric_projector
 export fe_support
@@ -24,24 +25,7 @@ export fields_for_local_synchronization
 end
 __init__() = register_material("Correspondence Plastic", CorrespondencePlasticParams)
 
-const yield_stress::Float64 = 1.0
-const reduced_yield_stress::Float64 = 0.0
-const spherical_stress_N::Float64 = 0.0
-const spherical_stress_NP1::Float64 = 0.0
-
-const deviatoric_stress_N2D::Matrix{Float64} = zeros(2, 2)
-const deviatoric_stress_NP12D::Matrix{Float64} = zeros(2, 2)
-const dev_strain_inc2D::Matrix{Float64} = zeros(2, 2)
-
-const deviatoric_stress_N3D::Matrix{Float64} = zeros(3, 3)
-const deviatoric_stress_NP13D::Matrix{Float64} = zeros(3, 3)
-const dev_strain_inc3D::Matrix{Float64} = zeros(3, 3)
-
-const temp_scalar::Float64 = 0.0
-
 const sqrt23::Float64 = sqrt(2 / 3)
-
-const spherical_strain::Float64 = 0.0
 
 """
   fe_support()
@@ -112,36 +96,50 @@ function init_plastic_shear_modulus(nodes, material, block::Int64)
         @info "Correspondence Plastic in block $block: shear modulus $(G[first(nodes)]) from $source for the plastic strain"
 end
 
-# shear modulus of the equivalent plastic strain update (number or per node)
-function plastic_shear_modulus(material)::Union{Float64,Vector{Float64}}
-    material.moduli === nothing &&
-        return Data_Manager.get_field("Plastic Shear Modulus")::Vector{Float64}
-    return material.moduli.shear_modulus
-end
 @inline _at(x::Float64, ::Int64) = x
 @inline _at(x::Vector{Float64}, id::Int64) = x[id]
 
 has_point_law(::Type{<:CorrespondencePlasticParams}) = true
 
-"Yield stress, flaw function, shear modulus and the history fields of the plastic law."
+"""
+    law_fields(p::CorrespondencePlasticParams, material, time, dt)
+
+Yield stress, flaw function, shear modulus and the history fields (node fields) of the
+plastic law; `bond_law_fields` with bond fields for the bond-associated formulation.
+"""
 function law_fields(p::CorrespondencePlasticParams, material, time::Float64, dt::Float64)
+    return merge(parameter_fields(p, material),
+                 (von_mises_stress = Data_Manager.get_field("von Mises Yield Stress",
+                                                            "NP1")::Vector{Float64},
+                  plastic_strain_N = Data_Manager.get_field("Plastic Strain",
+                                                            "N")::Vector{Float64},
+                  plastic_strain_NP1 = Data_Manager.get_field("Plastic Strain",
+                                                              "NP1")::Vector{Float64}))
+end
+
+function bond_law_fields(p::CorrespondencePlasticParams, material, time::Float64,
+                         dt::Float64)
+    return merge(parameter_fields(p, material),
+                 (von_mises_stress = Data_Manager.get_field("von Mises Bond Yield Stress",
+                                                            "NP1")::BondScalarState{Float64},
+                  plastic_strain_N = Data_Manager.get_field("Plastic Bond Strain",
+                                                            "N")::BondScalarState{Float64},
+                  plastic_strain_NP1 = Data_Manager.get_field("Plastic Bond Strain",
+                                                              "NP1")::BondScalarState{Float64}))
+end
+
+function parameter_fields(p::CorrespondencePlasticParams, material)
     return (yield_stress = p.yield_stress,
             # the base is concrete, its flaw function a small union split at the call
             material_base = material.base,
             coordinates = Data_Manager.get_field("Coordinates")::Matrix{Float64},
             shear_modulus = material.moduli === nothing ?
                             Data_Manager.get_field("Plastic Shear Modulus")::Vector{Float64} :
-                            material.moduli.shear_modulus,
-            von_mises_stress = Data_Manager.get_field("von Mises Yield Stress",
-                                                      "NP1")::Vector{Float64},
-            plastic_strain_N = Data_Manager.get_field("Plastic Strain",
-                                                      "N")::Vector{Float64},
-            plastic_strain_NP1 = Data_Manager.get_field("Plastic Strain",
-                                                        "NP1")::Vector{Float64})
+                            material.moduli.shear_modulus)
 end
 
 """
-    point_stress(p::CorrespondencePlasticParams, fields, i, strain_increment, stress_N, stress)
+    point_stress(p::CorrespondencePlasticParams, fields, point, strain_increment, stress_N, stress)
 
 J2 radial return without hardening of the trial stress `stress` (the stress of the
 preceding parts): with its deviator `s`, the stress stays if the von Mises stress
@@ -149,40 +147,39 @@ preceding parts): with its deviator `s`, the stress stays if the von Mises stres
 `σ = tr(σ)/D I + √(2/3) σ_y s/|s|`. Writes the von Mises stress and the equivalent plastic
 strain of step N+1.
 """
-function point_stress(p::CorrespondencePlasticParams, fields, i::Int64,
+function point_stress(p::CorrespondencePlasticParams, fields, point,
                       strain_increment::SMatrix{D,D,Float64},
                       stress_N::SMatrix{D,D,Float64},
                       stress::SMatrix{D,D,Float64}) where {D}
-    yield_stress = point_yield_stress(fields, i)
+    yield_stress = point_yield_stress(fields, node_of(point))
     deviatoric_trial = deviator(stress)
     von_mises_trial = von_mises(deviatoric_trial)
+    plastic_strain_N = history(fields.plastic_strain_N, point)
     if von_mises_trial < yield_stress
-        fields.von_mises_stress[i] = von_mises_trial
-        fields.plastic_strain_NP1[i] = fields.plastic_strain_N[i]
+        store_history!(fields.von_mises_stress, point, von_mises_trial)
+        store_history!(fields.plastic_strain_NP1, point, plastic_strain_N)
         return stress
     end
     trial_magnitude = max(1.0e-20, norm(deviatoric_trial))
     deviatoric_NP1 = (sqrt23 * yield_stress / trial_magnitude) * deviatoric_trial
-    fields.von_mises_stress[i] = von_mises(deviatoric_NP1)
-    fields.plastic_strain_NP1[i] = fields.plastic_strain_N[i] +
-                                   plastic_strain_increment(strain_increment,
-                                                            deviator(stress_N),
-                                                            deviatoric_NP1,
-                                                            trial_magnitude,
-                                                            _at(fields.shear_modulus, i))
+    store_history!(fields.von_mises_stress, point, von_mises(deviatoric_NP1))
+    increment = plastic_strain_increment(strain_increment, deviator(stress_N),
+                                         deviatoric_NP1, trial_magnitude,
+                                         _at(fields.shear_modulus, node_of(point)))
+    store_history!(fields.plastic_strain_NP1, point, plastic_strain_N + increment)
     return deviatoric_NP1 + (tr(stress) / D) * SMatrix{D,D,Float64}(I)
 end
 
 """
-    point_stress_tangent(p::CorrespondencePlasticParams, fields, i, strain_increment, stress_N, stress, tangent)
+    point_stress_tangent(p::CorrespondencePlasticParams, fields, point, strain_increment, stress_N, stress, tangent)
 
 Algorithmic tangent of the radial return: `tangent` if the trial stress is elastic, else
 `(ℙᵥ + β (ℙ_dev - n ⊗ n)) : tangent` with `n = s/|s|`, `β = √(2/3) σ_y / |s|`.
 """
-function point_stress_tangent(p::CorrespondencePlasticParams, fields, i::Int64,
+function point_stress_tangent(p::CorrespondencePlasticParams, fields, point,
                               strain_increment::SMatrix{D,D,Float64}, stress_N,
                               stress::SMatrix{D,D,Float64}, tangent) where {D}
-    yield_stress = point_yield_stress(fields, i)
+    yield_stress = point_yield_stress(fields, node_of(point))
     deviatoric_trial = deviator(stress)
     von_mises(deviatoric_trial) < yield_stress && return tangent
     trial_magnitude = max(1.0e-20, norm(deviatoric_trial))
@@ -218,239 +215,6 @@ function plastic_strain_increment(strain_increment::SMatrix{D,D},
                    (deviatoric_NP1 - deviatoric_N) / (2 * shear_modulus)
     direction = (deviatoric_NP1 / trial_magnitude + deviatoric_N / magnitude_N) / 2
     return max(0.0, sqrt23 * sum(plastic_part .* direction))
-end
-
-"""
-    compute_stresses(nodes, dof, p, material, time, dt, strain_increment, stress_N, stress_NP1)
-
-Computes the stresses of `nodes`.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: The block nodes.
-- `dof::Int64`: Degrees of freedom.
-- `p`: The model parameters (the model's `@params` struct).
-- `material::BlockMaterial`: The typed block material (base, moduli, symmetry).
-- `time::Float64`: The current time.
-- `dt::Float64`: The current time step.
-- `strain_increment`: Strain increment.
-- `stress_N`: Stress of step N.
-- `stress_NP1`: Stress of step N+1, updated in place.
-"""
-function compute_stresses(nodes,
-                          dof::Int64,
-                          p::CorrespondencePlasticParams,
-                          material,
-                          time::Float64,
-                          dt::Float64,
-                          strain_increment::Union{SubArray,NodeTensorField{Float64}},
-                          stress_N::Union{SubArray,NodeTensorField{Float64}},
-                          stress_NP1::Union{SubArray,NodeTensorField{Float64}})
-    if dof == 2
-        deviatoric_stress_N = deviatoric_stress_N2D
-        deviatoric_stress_NP1 = deviatoric_stress_NP12D
-        dev_strain_inc=dev_strain_inc2D
-    else
-        deviatoric_stress_N = deviatoric_stress_N3D
-        deviatoric_stress_NP1 = deviatoric_stress_NP13D
-        dev_strain_inc=dev_strain_inc3D
-    end
-
-    von_Mises_stress_yield::NodeScalarField{Float64} = Data_Manager.get_field("von Mises Yield Stress",
-                                                                              "NP1")
-    plastic_strain_N::NodeScalarField{Float64} = Data_Manager.get_field("Plastic Strain",
-                                                                        "N")
-    plastic_strain_NP1::NodeScalarField{Float64} = Data_Manager.get_field("Plastic Strain",
-                                                                          "NP1")
-    coordinates::NodeVectorField{Float64} = Data_Manager.get_field("Coordinates")
-    shear_modulus = plastic_shear_modulus(material)
-
-    # sqrt23::Float64 = sqrt(2 / 3)
-    for iID in nodes
-        yield_stress = value(p.yield_stress, iID)
-        # @views reduced_yield_stress = yield_stress
-        reduced_yield_stress = flaw_function(material.base.flaw_function,
-                                             view(coordinates, iID, :), yield_stress)
-        # the stress of the node is updated in place
-        plastic_strain_NP1[iID],
-        von_Mises_stress_yield[iID] = compute_plastic_model(view(stress_NP1, iID, :, :),
-                                                            view(stress_N, iID, :, :),
-                                                            spherical_stress_NP1,
-                                                            spherical_stress_N,
-                                                            deviatoric_stress_NP1,
-                                                            deviatoric_stress_N,
-                                                            view(strain_increment, iID, :,
-                                                                 :),
-                                                            von_Mises_stress_yield[iID],
-                                                            plastic_strain_NP1[iID],
-                                                            plastic_strain_N[iID],
-                                                            reduced_yield_stress,
-                                                            _at(shear_modulus, iID),
-                                                            dof,
-                                                            sqrt23,
-                                                            dev_strain_inc)
-    end
-end
-
-"""
-    compute_stresses_ba(nodes, nlist, dof, p, material, time, dt, strain_increment, stress_N, stress_NP1)
-
-Computes the bond-associated stresses of `nodes`.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: The block nodes.
-- `nlist`: The neighborhood list.
-- `dof::Int64`: Degrees of freedom.
-- `p`: The model parameters (the model's `@params` struct).
-- `material::BlockMaterial`: The typed block material (base, moduli, symmetry).
-- `time::Float64`: The current time.
-- `dt::Float64`: The current time step.
-- `strain_increment`: Strain increment.
-- `stress_N`: Stress of step N.
-- `stress_NP1`: Stress of step N+1, updated in place.
-"""
-function compute_stresses_ba(nodes,
-                             nlist,
-                             dof::Int64,
-                             p::CorrespondencePlasticParams,
-                             material,
-                             time::Float64,
-                             dt::Float64,
-                             strain_increment::Vector{AbstractArray{Float64,3}},
-                             stress_N::Vector{AbstractArray{Float64,3}},
-                             stress_NP1::Vector{AbstractArray{Float64,3}})
-    if dof == 2
-        deviatoric_stress_N = deviatoric_stress_N2D
-        deviatoric_stress_NP1 = deviatoric_stress_NP12D
-        dev_strain_inc=dev_strain_inc2D
-    else
-        deviatoric_stress_N = deviatoric_stress_N3D
-        deviatoric_stress_NP1 = deviatoric_stress_NP13D
-        dev_strain_inc=dev_strain_inc3D
-    end
-
-    sqrt23::Float64 = sqrt(2 / 3)
-    von_Mises_stress_yield = Data_Manager.get_field("von Mises Bond Yield Stress", "NP1")
-    plastic_strain_N = Data_Manager.get_field("Plastic Bond Strain", "N")
-    plastic_strain_NP1 = Data_Manager.get_field("Plastic Bond Strain", "NP1")
-    coordinates = Data_Manager.get_field("Coordinates")
-    shear_modulus = plastic_shear_modulus(material)
-    spherical_stress_N::Float64 = 0
-    deviatoric_stress_N = @MMatrix zeros(dof, dof)
-
-    spherical_stress_NP1::Float64 = 0
-    deviatoric_stress_NP1 = @MMatrix zeros(dof, dof)
-
-    for iID in nodes
-        yield_stress = value(p.yield_stress, iID)
-        @views reduced_yield_stress = yield_stress
-        @views reduced_yield_stress = flaw_function(material.base.flaw_function,
-                                                    coordinates[iID, :],
-                                                    yield_stress)
-        @fastmath @inbounds for jID in eachindex(nlist[iID])
-            # the bond stress is updated in place
-            plastic_strain_NP1[iID][jID],
-            von_Mises_stress_yield[iID][jID] = compute_plastic_model(view(stress_NP1[iID],
-                                                                          jID, :, :),
-                                                                     view(stress_N[iID],
-                                                                          jID,
-                                                                          :, :),
-                                                                     spherical_stress_NP1,
-                                                                     spherical_stress_N,
-                                                                     deviatoric_stress_NP1,
-                                                                     deviatoric_stress_N,
-                                                                     view(strain_increment[iID],
-                                                                          jID, :, :),
-                                                                     von_Mises_stress_yield[iID][jID],
-                                                                     plastic_strain_NP1[iID][jID],
-                                                                     plastic_strain_N[iID][jID],
-                                                                     reduced_yield_stress,
-                                                                     _at(shear_modulus,
-                                                                         iID),
-                                                                     dof,
-                                                                     sqrt23,
-                                                                     dev_strain_inc)
-        end
-    end
-end
-
-function compute_plastic_model(stress_NP1,
-                               stress_N,
-                               spherical_stress_NP1,
-                               spherical_stress_N,
-                               deviatoric_stress_NP1,
-                               deviatoric_stress_N,
-                               strain_increment,
-                               von_Mises_stress_yield,
-                               plastic_strain_NP1,
-                               plastic_strain_N,
-                               reduced_yield_stress,
-                               shear_modulus,
-                               dof,
-                               sqrt23,
-                               dev_strain_inc)
-    spherical_stress_NP1 = compute_deviatoric_and_spherical_stresses(stress_NP1, 0.0,
-                                                                     deviatoric_stress_NP1,
-                                                                     dof)
-
-    von_Mises_stress_yield = get_von_mises_yield_stress(deviatoric_stress_NP1)
-    if von_Mises_stress_yield < reduced_yield_stress
-        # material is elastic and nothing happens
-        plastic_strain_NP1 = plastic_strain_N
-        return plastic_strain_NP1, von_Mises_stress_yield
-    end
-    deviatoric_stress_magnitude_NP1 = max(1.0e-20, norm(deviatoric_stress_NP1))
-    deviatoric_stress_NP1 .*= sqrt23 * reduced_yield_stress /
-                              deviatoric_stress_magnitude_NP1
-    # stress_NP1 = deviatoric_stress_NP1 + spherical_stress_NP1 * I, in place
-    stress_NP1 .= deviatoric_stress_NP1
-    stress_NP1[diagind(stress_NP1)] .+= spherical_stress_NP1
-
-    von_Mises_stress_yield = get_von_mises_yield_stress(deviatoric_stress_NP1)
-    #https://de.wikipedia.org/wiki/Plastizit%C3%A4tstheorie
-    #############################
-    # comment taken from Peridigm elastic_plastic_correspondence.cxx
-    #############################
-    # Update the equivalent plastic strain
-    #
-    # The algorithm below is generic and should not need to be modified for
-    # any J2 plasticity yield surface.  It uses the difference in the yield
-    # surface location at the NP1 and N steps to increment eqps regardless
-    # of how the plastic multiplier was found in the yield surface
-    # evaluation.
-    #
-    # First go back to step N and compute deviatoric stress and its
-    # magnitude.  We didn't do this earlier because it wouldn't be necassary
-    # if the step is elastic.
-    compute_deviatoric_and_spherical_stresses(stress_N,
-                                              spherical_stress_N,
-                                              deviatoric_stress_N,
-                                              dof)
-    deviatoric_stress_magnitude_N = max(1.0e-20, norm(deviatoric_stress_N))
-    # Contract the two tensors. This represents a projection of the plastic
-    # strain increment tensor onto the "direction" of deviatoric stress
-    # increment
-    # deviatoricStrainInc[i]
-    dev_strain_inc .= 0
-    spherical_strain = 0
-    compute_deviatoric_and_spherical_stresses(strain_increment,
-                                              spherical_strain,
-                                              dev_strain_inc,
-                                              dof)
-
-    # sum(temp_A .* temp_B) with
-    # temp_A = dev_strain_inc - (deviatoric_stress_NP1 - deviatoric_stress_N) ./ 2 / shear_modulus
-    # temp_B = (deviatoric_stress_NP1 ./ magnitude_NP1 + deviatoric_stress_N ./ magnitude_N) ./ 2
-    temp_scalar = 0.0
-    for j in axes(dev_strain_inc, 2), i in axes(dev_strain_inc, 1)
-        a = dev_strain_inc[i, j] -
-            (deviatoric_stress_NP1[i, j] - deviatoric_stress_N[i, j]) / 2 / shear_modulus
-        b = (deviatoric_stress_NP1[i, j] / deviatoric_stress_magnitude_NP1 +
-             deviatoric_stress_N[i, j] / deviatoric_stress_magnitude_N) / 2
-        temp_scalar += a * b
-    end
-
-    plastic_strain_NP1 = plastic_strain_N + max(0, sqrt23 * temp_scalar)
-    return plastic_strain_NP1, von_Mises_stress_yield
 end
 
 """

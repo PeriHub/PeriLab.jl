@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
+using StaticArrays: SMatrix
+
 #using Test
 # include("../../../../../../src/PeriLab.jl")
 # using .PeriLab
@@ -50,26 +52,24 @@ function plastic_strain_path(raw; steps = 60, dstrain = 5.0e-4)
     elastic, plastic = m.model.parts
     CORR.Correspondence_Elastic.init_model([1], elastic, m, 1)
     CORR.Correspondence_Plastic.init_model([1], plastic, m, 1)
-    stress_N = zeros(1, 2, 2)
-    stress_NP1 = zeros(1, 2, 2)
-    inc = zeros(1, 2, 2)
+    LAW = CORR.Correspondence_Law
+    parts = Tuple(m.model.parts)
+    fields = map(part -> LAW.law_fields(part, m, 0.0, 1.0), parts)
     # uniaxial stress while elastic: the lateral strain keeps sigma_yy = 0
     C = DM.get_field("Material Gradient")
-    inc[1, 1, 1] = dstrain
-    inc[1, 2, 2] = -C[1, 2, 1] / C[1, 2, 2] * dstrain
+    inc = SMatrix{2,2}(dstrain, 0.0, 0.0,
+                       -C[1, 2, 1] / C[1, 2, 2] * dstrain)
+    stress_N = zero(inc)
     eps_p_N = DM.get_field("Plastic Strain", "N")
     eps_p = DM.get_field("Plastic Strain", "NP1")
     vm = DM.get_field("von Mises Yield Stress", "NP1")
     sxx, ep, vms = Float64[], Float64[], Float64[]
     for _ in 1:steps
-        CORR.Correspondence_Elastic.compute_stresses([1], 2, elastic, m, 0.0, 1.0, inc,
-                                                     stress_N, stress_NP1)
-        CORR.Correspondence_Plastic.compute_stresses([1], 2, plastic, m, 0.0, 1.0, inc,
-                                                     stress_N, stress_NP1)
-        push!(sxx, stress_NP1[1, 1, 1])
+        stress = LAW.apply_laws(parts, fields, 1, inc, stress_N, stress_N)
+        push!(sxx, stress[1, 1])
         push!(ep, eps_p[1])
         push!(vms, vm[1])
-        stress_N .= stress_NP1
+        stress_N = stress
         eps_p_N .= eps_p
     end
     return (; sxx, ep, vms, m)

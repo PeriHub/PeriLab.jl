@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
+using StaticArrays: SMatrix
+
 const BMAT = PeriLab.Solver_Manager.Model_Factory.Material
 const BBASIS = PeriLab.Solver_Manager.Material_Basis
 const LEGACY = isdefined(@__MODULE__, :LegacyMaterialOracle) ? LegacyMaterialOracle :
@@ -350,9 +352,7 @@ const BCORR = BMAT.Correspondence
             @test C[iID, :, :] ≈ Matrix(LEGACY.get_Hooke_matrix(legacy, legacy["Symmetry"],
                                                  dof, iID))
         end
-        @test hasmethod(BCORR.Correspondence_Elastic.compute_stresses,
-                        Tuple{Vector{Int64},Int64,typeof(m.model),typeof(m),Float64,Float64,
-                              Array{Float64,3},Array{Float64,3},Array{Float64,3}})
+        @test BCORR.Correspondence_Law.has_point_law(typeof(m.model))
     end
 end
 
@@ -380,16 +380,15 @@ end
     m = typed_block_material(raw; dof = dof)
     p = m.model.parts[2]
     BCORR.Correspondence_Plastic.init_model(collect(1:nnodes), p, m, 1)
-    strain_inc = zeros(nnodes, dof, dof)
-    strain_inc[:, 1, 1] .= 0.02
-    strain_inc[:, 1, 2] .= 0.01
-    strain_inc[:, 2, 1] .= 0.01
-    stress_N = zeros(nnodes, dof, dof)
-    stress_NP1 = zeros(nnodes, dof, dof)
-    stress_NP1[:, 1, 1] .= 0.5
-    BCORR.Correspondence_Plastic.compute_stresses(collect(1:nnodes), dof, p, m, 0.0, 1.0,
-                                                  strain_inc, stress_N, stress_NP1)
-    @test stress_NP1 ≈ UT_PLASTIC_REFERENCE
+    LAW = BCORR.Correspondence_Law
+    fields = LAW.law_fields(p, m, 0.0, 1.0)
+    SM = SMatrix{3,3,Float64}
+    strain_inc = SM(0.02, 0.01, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0)
+    trial = SM(0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    for iID in 1:nnodes
+        stress = LAW.point_stress(p, fields, iID, strain_inc, zero(SM), trial)
+        @test stress ≈ UT_PLASTIC_REFERENCE[iID, :, :]
+    end
 end
 
 @testset "zero energy control skips UMAT" begin

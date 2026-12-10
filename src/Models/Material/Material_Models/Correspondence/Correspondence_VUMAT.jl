@@ -83,6 +83,8 @@ Initializes the model fields of `nodes`.
 """
 function init_model(nodes::AbstractVector{Int64}, p::CorrespondenceVUMATParams, material,
                     block::Int64)
+    material.base.bond_associated &&
+        @abort "Correspondence VUMAT not yet implemented for bond associated."
     num_state_vars::Int64 = something(p.number_of_state_variables, 1)
     file = joinpath(pwd(), Data_Manager.get_directory(), p.file)
     global vumat_file_path = file
@@ -276,30 +278,6 @@ function call_vumat!(buffers::VUMATBuffers, fields, i::Int64, ::Val{D}) where {D
                    pointer(fields.inelastic_energy_new, i))
     end
     return nothing
-end
-
-"""
-    compute_stresses_ba(nodes, nlist, dof, p, material, time, dt, strain_increment, stress_N, stress_NP1)
-
-Computes the bond-associated stresses of `nodes`.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: The block nodes.
-- `nlist`: The neighborhood list.
-- `dof::Int64`: Degrees of freedom.
-- `p`: The model parameters (the model's `@params` struct).
-- `material::BlockMaterial`: The typed block material (base, moduli, symmetry).
-- `time::Float64`: The current time.
-- `dt::Float64`: The current time step.
-- `strain_increment`: Strain increment.
-- `stress_N`: Stress of step N.
-- `stress_NP1`: Stress of step N+1, updated in place.
-"""
-function compute_stresses_ba(nodes, nlist, dof::Int64, p::CorrespondenceVUMATParams,
-                             material,
-                             time::Float64, dt::Float64, strain_increment, stress_N,
-                             stress_NP1)
-    @abort "Correspondence VUMAT not yet implemented for bond associated."
 end
 
 """

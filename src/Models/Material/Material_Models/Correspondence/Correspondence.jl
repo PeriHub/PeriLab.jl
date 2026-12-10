@@ -14,8 +14,8 @@ using ......ParameterSpec: model_parts, model_module, model_function
 include("./Fourth_Order_Tensors.jl")
 using .Fourth_Order_Tensors
 include("./Correspondence_Law.jl")
-using .Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law,
-                           threaded_law, has_law_tangent
+using .Correspondence_Law
+import .Correspondence_Law: has_point_laws, to_global_axes
 include("./Abaqus_Support.jl")
 for file in find_registered_modules(@__DIR__, "register_material")
     include(file)
@@ -185,6 +185,10 @@ function compute_stresses!(nodes::AbstractVector{Int64}, material, time::Float64
         rotate(nodes, stress_N, rotation_tensor, false)
         rotate(nodes, strain_increment, rotation_tensor, false)
     end
+    # a law per point gets the stress of the preceding parts: start from step N
+    for iID in nodes
+        @views stress_NP1[iID, :, :] .= stress_N[iID, :, :]
+    end
     # the parts of a composite have different types: a loop would box them
     each_call(compute_stresses_part!, model_parts(material.model), nodes, dof, material,
               time, dt, strain_increment, stress_N, stress_NP1)
@@ -194,8 +198,28 @@ end
 
 function compute_stresses_part!(part, nodes, dof::Int64, material, time::Float64,
                                 dt::Float64, strain_increment, stress_N, stress_NP1)
+    if has_point_law(typeof(part))
+        fields = law_fields(part, material, time, dt)
+        with_dof(D -> point_law_stresses!(nodes, part, fields, D, strain_increment,
+                                          stress_N, stress_NP1))
+        return nothing
+    end
     model_function(part, Val(:compute_stresses))(nodes, dof, part, material, time, dt,
                                                  strain_increment, stress_N, stress_NP1)
+    return nothing
+end
+
+"Stresses of a law per point on node arrays (composites with array-based parts)."
+function point_law_stresses!(nodes::AbstractVector{Int64}, part, fields, ::Val{D},
+                             strain_increment::Array{Float64,3},
+                             stress_N::Array{Float64,3},
+                             stress_NP1::Array{Float64,3}) where {D}
+    for iID in nodes
+        stress = point_stress(part, fields, iID, node_tensor(strain_increment, iID, Val(D)),
+                              node_tensor(stress_N, iID, Val(D)),
+                              node_tensor(stress_NP1, iID, Val(D)))
+        store_tensor!(stress_NP1, iID, stress)
+    end
     return nothing
 end
 

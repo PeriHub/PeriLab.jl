@@ -117,9 +117,28 @@ function time_correspondence(nodes::Vector{Int64}, name::String, parameters::Dic
                                                     DM.get_field("Deformed Bond Geometry",
                                                                  "NP1"), bond,
                                                     inverse_shape_tensor)
+    material.base.bond_associated &&
+        bond_associated_fields(nodes, deformation_gradient, inverse_shape_tensor)
     MAT.Correspondence.init_model(nodes, material, 1)
     compute() = MAT.Correspondence.compute_model(nodes, material, 1, 0.0, 1.0)
     return timing(compute, repeats)
+end
+
+"Fields of the bond-associated pre-calculation: weighted deformation gradient and gradient weights."
+function bond_associated_fields(nodes, deformation_gradient, inverse_shape_tensor)
+    nlist = DM.get_nlist()
+    volume = DM.get_field("Volume")
+    omega = DM.get_field("Influence Function")
+    bond = DM.get_field("Bond Geometry")
+    DM.create_constant_node_tensor_field("Weighted Deformation Gradient", Float64,
+                                         3) .= deformation_gradient
+    DM.create_constant_bond_tensor_state("Bond Associated Deformation Gradient", Float64, 3)
+    weights = DM.create_constant_bond_vector_state("Lagrangian Gradient Weights", Float64,
+                                                   3)
+    for i in nodes, q in eachindex(bond[i])
+        weights[i][q] = omega[i][q] * volume[nlist[i][q]] *
+                        (inverse_shape_tensor[i, :, :] * bond[i][q])
+    end
 end
 
 points_per_edge = isempty(ARGS) ? 40 : parse(Int64, ARGS[1])
@@ -131,11 +150,14 @@ pd_solid = time_model("PD Solid Elastic",
 correspondence = time_correspondence(nodes, "Correspondence Elastic")
 plastic = time_correspondence(nodes, "Correspondence Elastic+Correspondence Plastic",
                               Dict("Shear Modulus" => 80e3, "Yield Stress" => 100.0))
+bond_associated = time_correspondence(nodes, "Correspondence Elastic",
+                                      Dict("Bond Associated" => true))
 println("threads=$(Threads.nthreads()) nodes=$nnodes bonds=$nbonds")
 for (name, (time, allocated)) in (("Bond-based Elastic", bond_based),
     ("PD Solid Elastic", pd_solid),
     ("Correspondence", correspondence),
-    ("Correspondence Plastic", plastic))
+    ("Correspondence Plastic", plastic),
+    ("Bond-associated", bond_associated))
     println(rpad(name, 24), lpad(round(1e3 * time; digits = 3), 9), " ms ",
             lpad(allocated, 9), " bytes")
 end
