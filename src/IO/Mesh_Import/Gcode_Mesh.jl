@@ -394,6 +394,13 @@ function deposit_mesh_points!(dataobject, sx::Number, sy::Number, sz::Number,
     if distance < 1e-12
         return
     end
+    # a segment that does not start where the previous one ended starts a new printed path
+    # (a travel move or the laser off in between): Path of the mesh, e.g. for the Goldak source
+    path_end = pd_mesh["path_end"]
+    if isnothing(path_end) || norm(pd_mesh["start_point"] - path_end) > 1e-9
+        pd_mesh["path"] += 1
+    end
+    pd_mesh["path_end"] = copy(pd_mesh["point"])
 
     roll, pitch, yaw = tait_bryant_angles(pd_mesh["point_diff"], dataobject["up_vector"])
     normalize_in_place!(pd_mesh["dir"], pd_mesh["point_diff"])
@@ -477,7 +484,8 @@ function deposit_mesh_points!(dataobject, sx::Number, sy::Number, sz::Number,
                       yaw * 180 / pi,
                       pd_mesh["extent"]...,
                       pd_mesh["layer"],
-                      get(dataobject, "line", 0)
+                      get(dataobject, "line", 0),
+                      pd_mesh["path"]
                   ])
         end
     end
@@ -852,8 +860,11 @@ function new_pd_mesh(sampling, width, height, nw, nh, blocks)
                                    Extent_y = Float64[],
                                    Extent_z = Float64[],
                                    Layer = Int64[],
-                                   Source_Line = Int64[])
+                                   Source_Line = Int64[],
+                                   Path = Int64[])
     pd_mesh["layer"] = 0
+    pd_mesh["path"] = 0
+    pd_mesh["path_end"] = nothing
     pd_mesh["layer_z"] = -Inf
     pd_mesh["dir"] = zeros(3)
     pd_mesh["start_point"] = zeros(3)
@@ -948,8 +959,10 @@ mutable struct ToolpathRecord
     widths::Vector{Float64}
     path_length::Float64
     print_time::Float64
+    # printed path length per speed (length / clock time of the move)
+    speeds::Dict{Float64,Float64}
 end
-ToolpathRecord() = ToolpathRecord([], [], Float64[], 0.0, 0.0)
+ToolpathRecord() = ToolpathRecord([], [], Float64[], 0.0, 0.0, Dict{Float64,Float64}())
 
 function (r::ToolpathRecord)(dataobject, sx, sy, sz, ex, ey, ez)
     start = Float64[sx, sy, sz]
@@ -960,8 +973,15 @@ function (r::ToolpathRecord)(dataobject, sx, sy, sz, ex, ey, ez)
         push!(r.tags, tag)
     end
     push!(last(r.polylines), Float64[ex, ey, ez])
-    r.path_length += norm(last(r.polylines)[end] - start)
+    len = norm(last(r.polylines)[end] - start)
+    r.path_length += len
     r.print_time = dataobject["time"]
+    dt = dataobject["time"] - dataobject["previous_time"]
+    if dt > 0 && len > 0
+        # rounded: the chords of an arc get the same speed up to round-off
+        v = round(len / dt; sigdigits = 6)
+        r.speeds[v] = get(r.speeds, v, 0.0) + len
+    end
     w = get(dataobject, "strand_width", nothing)
     w === nothing || push!(r.widths, w)
     return
@@ -998,7 +1018,9 @@ end
 The `inspect_toolpath` result. Keys: `layer_heights` (`dominant`/`min`/`max` Z step between
 layers, the first layer counted from Z = 0), `layer_count`, `strand_width_hint` (median of
 the slicer `;WIDTH:` comments of the extruding moves, `nothing` without them),
-`path_length`, `print_time` (clock at the end of the last extruding move, s), `bbox`
+`path_length`, `print_time` (clock at the end of the last extruding move, s),
+`max_print_speed` (fastest extruding move, length per s; `nothing` without timed moves),
+`print_speeds` (`speed` and printed `path_length` of every speed, slowest first), `bbox`
 (`min`/`max`) and `paths` (per layer polylines, at most $INSPECT_MAX_POINTS points in total).
 Without explicit layers a new layer starts where the path rises more than half the dominant
 Z step, like `Layer` of the mesh.
@@ -1058,6 +1080,12 @@ function summarize_toolpath(record::ToolpathRecord)::Dict{String,Any}
                                 median(record.widths),
                             "path_length" => record.path_length,
                             "print_time" => record.print_time,
+                            "max_print_speed" =>
+                                isempty(record.speeds) ? nothing :
+                                maximum(keys(record.speeds)),
+                            "print_speeds" => [Dict("speed" => v,
+                                  "path_length" => record.speeds[v])
+                             for v in sort!(collect(keys(record.speeds)))],
                             "bbox" => Dict("min" =>
                                      empty ? zeros(3) :
                                      reduce((a, b) -> min.(a, b), points),

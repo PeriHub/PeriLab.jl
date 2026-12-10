@@ -154,7 +154,12 @@ function init_models(input::PeriLabInput,
             @timeit "init fields_for_local_synchronization $active_model_name models" active_model.fields_for_local_synchronization(active_model_name,
                                                                                                                                     block)
         end
-        if !model_used
+        # the pre calculations are active by default (Solver: Pre Calculation Models), but
+        # only a deck with a Pre Calculation section defines one
+        user_defined = active_model_name != "Pre Calculation Model" ||
+                       input.pre_calculation_global !== nothing ||
+                       !isempty(input.pre_calculations)
+        if !model_used && user_defined
             @warn "$active_model_name is defined and activated, but not referenced in any block definition"
         end
     end

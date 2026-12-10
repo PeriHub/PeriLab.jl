@@ -90,6 +90,41 @@ end
     @test all(==(3), df.Source_Line)
 end
 
+@testset "ut_gcode_path" begin
+    # two connected prints form path 1, a travel starts path 2; a non-extruding G1 too
+    df = gcode_mesh(["G0 X0 Y0 Z0.2 F600", "G1 X3 Y0 E1", "G1 X3 Y3 E2", "G0 X0 Y3",
+                        "G1 X0 Y6 E3", "G1 X3 Y6", "G1 X3 Y9 E4"])
+    @test "Path" in names(df)
+    @test all(==(1), df.Path[df.y .< 3.5 .&& df.x .> 0.5])
+    @test all(==(2), df.Path[df.x .< 0.5 .&& df.y .> 3.5])
+    @test all(==(3), df.Path[df.x .> 2.5 .&& df.y .> 6.5])
+    @test issorted(df.Path)
+end
+
+@testset "ut_gcode_inspect_speeds" begin
+    # perimeter at 20 mm/s, infill at 50 mm/s, travel at 100 mm/s (not printed)
+    file = tempname() * ".gcode"
+    write(file,
+          join(["G0 X0 Y0 Z0.2 F6000", "G1 X10 Y0 E1 F1200", "G1 X10 Y10 E2",
+                   "G0 X0 Y10 F6000", "G1 X0 Y20 E3 F3000"], "\n"))
+    info = Gcode_Mesh.inspect_toolpath(file)
+    @test isapprox(info["max_print_speed"], 50.0; rtol = 1e-6)
+    speeds = info["print_speeds"]
+    @test length(speeds) == 2
+    @test isapprox(speeds[1]["speed"], 20.0; rtol = 1e-6)
+    @test isapprox(speeds[1]["path_length"], 20.0; rtol = 1e-6)
+    @test isapprox(speeds[2]["path_length"], 10.0; rtol = 1e-6)
+    # arcs: all chords get one speed, the feed rate times chord / arc length (1 mm chords)
+    write(file, "G0 X10 Y0 Z0.2 F600\nG3 X0 Y10 I-10 J0 E1 F600")
+    info = Gcode_Mesh.inspect_toolpath(file)
+    @test length(info["print_speeds"]) == 1
+    @test isapprox(info["max_print_speed"], 10.0; rtol = 1e-3)
+    # only travel -> no speed
+    write(file, "G0 X0 Y0 Z0.2 F600\nG0 X10 Y0")
+    @test Gcode_Mesh.inspect_toolpath(file)["max_print_speed"] === nothing
+    rm(file)
+end
+
 @testset "ut_gcode_inspect" begin
     file = tempname() * ".gcode"
     write(file,

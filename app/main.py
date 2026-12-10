@@ -341,7 +341,9 @@ async def inspect(
     end_command: Optional[str] = Form(default=None, description="End Command as in the deck"),
 ):
     """Runs ``PeriLab --inspect`` on the program in a scratch folder and returns its JSON:
-    layer_heights, layer_count, strand_width_hint, path_length, print_time, bbox, paths.
+    layer_heights, layer_count, strand_width_hint, path_length, print_time, max_print_speed
+    (fastest extruding / laser-on move, length per s; null without timed moves), print_speeds
+    ([{speed, path_length}], slowest first), bbox, paths.
     400 with PeriLab's error text if the program can't be read; nothing is kept."""
     if type not in INSPECT_TYPES:
         raise HTTPException(status_code=400,
