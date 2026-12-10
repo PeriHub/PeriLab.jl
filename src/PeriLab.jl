@@ -182,7 +182,7 @@ function parse_commandline(ARGS)
         help = "print facts about a toolpath program (layers, path length, print time, paths) as JSON and exit"
         arg_type = String
         "--type"
-        help = "toolpath type for --inspect: Gcode or Kuka"
+        help = "toolpath type for --inspect: Gcode, Kuka or Sinumerik"
         arg_type = String
         default = "Gcode"
         "--start_command"
@@ -217,7 +217,7 @@ end
 """
     inspect_toolpath(path, type; start_command, stop_command, end_command)
 
-Facts about the toolpath program `path` of `type` (`Gcode`, licensed `Kuka`) without meshing,
+Facts about the toolpath program `path` of `type` (`Gcode`, licensed `Kuka`, `Sinumerik`) without meshing,
 see `Gcode_Mesh.inspect_toolpath`. Used by `PeriLab --inspect` and the API's `POST /inspect`.
 """
 function inspect_toolpath(path, type; kwargs...)
