@@ -7,9 +7,10 @@ writing a new model and for the solvers that consume forces and tangents.
 !!! note "Status"
     Implemented for the bond elements Bond-based Elastic and PD Solid Elastic
     (`src/Models/Material/Element_Tangent.jl`) and for the correspondence formulation with
-    Correspondence Elastic (`Correspondence_Formulation.jl`). The material law interface per
-    point, the other formulations, the matrix assembly of the tangent and the split between
-    PeriLab and the licensed matrix modules are design (see
+    the material law interface per point (`Correspondence_Formulation.jl`,
+    `Correspondence_Law.jl`) and Correspondence Elastic as first law. Plastic, UMAT and
+    VUMAT still use the node array path; the other formulations, the matrix assembly of the
+    tangent and the split between PeriLab and the licensed matrix modules are design (see
     [Order of implementation](#Order-of-implementation)).
 
 ## Motivation
@@ -261,15 +262,37 @@ an additional bond force), not through the law.
 
 ### Correspondence formulation (implemented)
 
-`Correspondence.compute_model` runs four steps, each a small function:
+#### Material law per point
 
-1. `compute_strain_increment!`: Green-Lagrange strain (or `Linear Strain`) from the
-   deformation gradient of the pre-calculation, increment to step N
-2. `compute_stresses!`: the material parts (still node arrays, `compute_stresses`), rotated
-   into the material axes and back for oriented materials
-3. `Zero_Energy_Control.compute_zero_energy_control`: updates the stiffness `Z = C : K⁻¹`
-   only; the control forces are part of the bond forces
-4. `compute_bond_forces!`: per point (`@batch`) `bond_forces!(bond_force_i, fields, i)`,
+`Correspondence_Law.jl` declares the interface; a correspondence material part implements
+
+```julia
+has_point_law(::Type{MyParams}) = true
+law_fields(p::MyParams, material)                                    -> NamedTuple
+point_stress(p::MyParams, fields, i, strain_increment, stress_N, stress) -> SMatrix
+point_stress_tangent(p::MyParams, fields, i, Val(D))                 -> SMatrix (Voigt)
+```
+
+The law works in material axes only; strain increment and stress of step N come rotated,
+the formulation rotates the result back. `stress` is the stress of the preceding parts of
+a composite (`stress_N` for the first). The tangent is the algorithmic `∂σ/∂ε` in Voigt
+notation with engineering shear strain. Correspondence Elastic: `σ = σ_N + C : Δε`,
+tangent `C` (its Hooke matrix, field "Material Gradient").
+
+#### Computation
+
+`Correspondence.compute_model`:
+
+1. `Zero_Energy_Control.compute_zero_energy_control`: updates the stiffness `Z = C : K⁻¹`
+   (threaded); the control forces are part of the bond forces
+2. if all parts have a law per point: `compute_points!`, one threaded pass, per point
+   `compute_point!`: strain (Green-Lagrange or `Linear Strain`) from the deformation
+   gradient of the pre-calculation, increment, rotation into the material axes, laws of
+   all parts (`apply_laws`), rotation back, `bond_forces!`
+3. otherwise (parts on node arrays: Plastic, UMAT, VUMAT until they are converted):
+   `compute_strain_increment!`, `compute_stresses!`, `compute_bond_forces!`
+
+The bond forces of a point are
 
 ```math
 t_q = d_q \omega_q P K^{-1} \xi_q - \omega_q Z (F \xi_q - y_q) \;(+\, \omega_q Z r^*_q)
@@ -294,10 +317,11 @@ the stress part, not the control part. `𝔸` of the elastic update `S = S_N + C
 - `Linear Strain`: `𝔸_(ij)(kl) = C_ijkl`
 - otherwise: `𝔸_(ij)(kl) = δ_ik S_lj + Σ_(a,m) F_ia C_ajml F_km` (geometric and material part)
 
+`C` comes from `point_stress_tangent` of the law, rotated into the global axes,
+`C_ijkl = R_ai R_bj R_ck R_dl C'_abcd` (`R` rotates into the material axes).
 `tangent_buffer(Val(D))`, `tangent_fields(material)` and
-`compute_tangent!(tangent, fields, i)` provide it; `tangent_available(material)` is true
-for Correspondence Elastic without material orientation. Step 2 moves the material
-tangent `C` behind the law interface, then plastic and UMAT laws and orientations follow.
+`compute_tangent!(tangent, fields, i)` provide the tangent; `tangent_available(material)`
+is true for a single material part with a law per point, with or without orientation.
 
 ## Linear models
 
@@ -390,14 +414,25 @@ change:
 | PD Solid Elastic | 1 | 67.4 ms | 56.4 ms |
 | Bond-based Elastic | 4 | 31.8 ms | 18.2 ms |
 | PD Solid Elastic | 4 | 39.4 ms | 16.8 ms |
-| Correspondence Elastic, global control | 1 | 54.6 ms | 42.1 ms |
-| Correspondence Elastic, global control | 4 | 54.3 ms | 28.4 ms |
+| Correspondence Elastic, global control | 1 | 54.2 ms | 41.9 ms |
+| Correspondence Elastic, global control | 4 | 53.6 ms | 19.9 ms |
+
+The correspondence times do not contain the deformation gradient of the pre-calculation
+(about 20 ms with one thread, serial); compare correspondence with the other models only
+with it.
 
 The gain comes from one pass per point (weighted volume, dilatation and bond forces of a
 point are computed together, no intermediate bond fields) and from threading the
 bond-based loop, which was serial before (including the separate pass that multiplied
-by Young's modulus). Correspondence computes stress and control forces of a point in one
-threaded pass instead of two serial passes over all bonds.
+by Young's modulus). Correspondence computes strain, stress and bond forces (with the
+control forces) of a point in one threaded pass instead of serial passes over all nodes
+and two over all bonds.
+
+!!! warning "`Val(D)` in `@batch` loops"
+    `@batch` passes the static parameter `D` of the enclosing function as a value; a
+    `Val(D)` inside the loop body then dispatches in every iteration (the zero energy
+    stiffness took 126 ms instead of 1.3 ms with 4 threads). Create `dimension = Val(D)`
+    before the loop and pass `dimension`.
 
 ## Approaches considered
 
@@ -416,8 +451,8 @@ threaded pass instead of two serial passes over all bonds.
 4. Matrix consumer: assembly of `ElementTangent` into the CSR values with the
    distribution weights; static solver against the point path.
 5. ✓ Correspondence formulation (forces and control per point, tangent with `F`).
-   Next: material law layer per point (`stress`, `stress_tangent`, `Material_Tangents.jl`)
-   with Elastic, then Plastic, UMAT/VUMAT, orientations, bond-associated.
+   ✓ Material law interface per point with Correspondence Elastic, orientations.
+   Next: Plastic (`radial_return` of `Material_Tangents.jl`), UMAT/VUMAT, bond-associated.
 6. IGA-PD formulation (control points as degrees of freedom), from the `IGA_PD` prototypes.
 7. Split into PeriLab and licensed modules.
 8. ✓ Add this page to `docs/make.jl` under *Development*.

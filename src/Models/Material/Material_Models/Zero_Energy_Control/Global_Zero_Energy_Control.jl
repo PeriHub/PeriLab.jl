@@ -6,7 +6,8 @@ module Global_Zero_Energy_Control
 
 using StaticArrays: MMatrix, MVector, SMatrix, SVector
 using ....Data_Manager
-using ....Helpers: get_fourth_order, node_tensor, with_dof
+using ....Helpers: get_fourth_order, node_tensor, with_dof, MINBATCH
+using Polyester: @batch
 using ...Material_Basis: hooke_matrix
 using ....Geometry: rotation_tensor
 using .....ParameterSpec: model_parts
@@ -173,7 +174,19 @@ function zero_energy_mode_stiffness!(nodes::AbstractVector{Int64},
                                      CVoigt::AbstractArray{Float64,3},
                                      Kinv::AbstractArray{Float64,3},
                                      zStiff::AbstractArray{Float64,3}, ::Val{D}) where {D}
-    @inbounds for iID in nodes, j in 1:D, i in 1:D
+    # Val(D) outside of the loop: @batch passes D as a value, Val(D) inside would dispatch
+    # dynamically in every iteration
+    dimension = Val(D)
+    @batch minbatch=MINBATCH for iID in nodes
+        point_zero_energy_stiffness!(zStiff, CVoigt, Kinv, iID, dimension)
+    end
+end
+
+function point_zero_energy_stiffness!(zStiff::AbstractArray{Float64,3},
+                                      CVoigt::AbstractArray{Float64,3},
+                                      Kinv::AbstractArray{Float64,3}, iID::Int64,
+                                      ::Val{D}) where {D}
+    @inbounds for j in 1:D, i in 1:D
         a = voigt_index(i, j, Val(D))
         zij = 0.0
         for l in 1:D, k in 1:D
@@ -182,6 +195,7 @@ function zero_energy_mode_stiffness!(nodes::AbstractVector{Int64},
         end
         zStiff[iID, i, j] = zij
     end
+    return nothing
 end
 @inline voigt_index(i, j, ::Val{2}) = i == j ? i : 3
 @inline voigt_index(i, j, ::Val{3}) = i == j ? i : 9 - i - j   # 23 → 4, 13 → 5, 12 → 6

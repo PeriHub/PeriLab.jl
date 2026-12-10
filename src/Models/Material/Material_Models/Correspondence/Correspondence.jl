@@ -11,6 +11,8 @@ using .....PeriLabExceptions: @abort
 using ....Zero_Energy_Control
 using .....ModuleLoader: find_registered_modules
 using ......ParameterSpec: model_parts, model_module, model_function
+include("./Correspondence_Law.jl")
+using .Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law
 for file in find_registered_modules(@__DIR__, "register_material")
     include(file)
 end
@@ -25,7 +27,7 @@ using ....Material_Basis: compute_Piola_Kirchhoff_stress!
 using .......Helpers: invert, rotate, node_tensor, determinant, smat, matrix_diff!,
                       fast_mul!, mat_mul!, each_call, MINBATCH
 using Polyester: @batch
-using StaticArrays: SMatrix, MMatrix
+using StaticArrays: SMatrix, MMatrix, SArray, MArray
 using ....Element_Tangent: ElementTangent
 import ....Element_Tangent: compute_tangent!
 using .......Geometry: compute_strain!, compute_linear_strain!
@@ -99,7 +101,8 @@ end
     compute_correspondence_model(nodes, material, block, time, dt)
 
 Computes the strains, the stresses of the material parts and the bond forces (including the
-zero energy control) of `nodes`.
+zero energy control) of `nodes`. If every material part is a law per point
+(`has_point_law`), one threaded pass per point does all of it (`compute_points!`).
 
 # Arguments
 - `nodes::AbstractVector{Int64}`: The block nodes.
@@ -113,14 +116,20 @@ function compute_correspondence_model(nodes::AbstractVector{Int64},
                                       block::Int64,
                                       time::Float64,
                                       dt::Float64)
-    @timeit_debug "strain increment" compute_strain_increment!(nodes, material)
-    @timeit_debug "stresses" compute_stresses!(nodes, material, time, dt)
     @timeit_debug "zero energy stiffness" Zero_Energy_Control.compute_zero_energy_control(nodes,
                                                                                           material,
                                                                                           block,
                                                                                           time,
                                                                                           dt)
-    @timeit_debug "bond forces" compute_bond_forces!(nodes, formulation_fields(material))
+    if has_point_laws(material)
+        @timeit_debug "points" compute_points!(nodes, point_fields(material))
+    else
+        # parts without a law per point compute on node arrays
+        @timeit_debug "strain increment" compute_strain_increment!(nodes, material)
+        @timeit_debug "stresses" compute_stresses!(nodes, material, time, dt)
+        @timeit_debug "bond forces" compute_bond_forces!(nodes,
+                                                         formulation_fields(material))
+    end
     if Data_Manager.has_key("Anisotropic Force Filter")
         @timeit_debug "anisotropic bond damage" filter_failed_axes!(nodes,
                                                                     Data_Manager.get_field("Bond Forces"),

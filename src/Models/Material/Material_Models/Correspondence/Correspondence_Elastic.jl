@@ -7,7 +7,8 @@ using .......Data_Manager
 using .......ParameterSpec: @params, register_material
 using .....Material_Basis: hooke_matrix
 using .......Helpers: get_fourth_order, fast_mul!, get_mapping, tensor_buffer
-using StaticArrays: SMatrix
+using StaticArrays: SMatrix, MMatrix
+import ..Correspondence_Law: law_fields, point_stress, point_stress_tangent, has_point_law
 export compute_stresses
 export fe_support
 export init_model
@@ -108,6 +109,50 @@ function compute_stresses(nodes::AbstractVector{Int64}, dof::Int64,
                           stress_NP1::NodeTensorField{Float64})
     return _elastic_stresses!(nodes, dof, strain_increment, stress_N, stress_NP1)
 end
+
+has_point_law(::Type{CorrespondenceElasticParams}) = true
+
+"Hooke matrix of every point (Voigt, field \"Material Gradient\")."
+function law_fields(p::CorrespondenceElasticParams, material)
+    return (hooke_matrix = Data_Manager.get_field("Material Gradient"),)
+end
+
+"""
+    point_stress(p::CorrespondenceElasticParams, fields, i, strain_increment, stress_N, stress)
+
+``σ_{N+1} = σ_N + C : Δε`` with the Hooke matrix `C` of point `i` (Voigt, engineering
+shear strain). The stress of preceding parts is not used.
+"""
+function point_stress(p::CorrespondenceElasticParams, fields, i::Int64,
+                      strain_increment::SMatrix{D,D,Float64},
+                      stress_N::SMatrix{D,D,Float64}, stress) where {D}
+    hooke = fields.hooke_matrix
+    mapping = voigt_mapping(Val(D))
+    stress_NP1 = MMatrix(stress_N)
+    @inbounds for m in axes(mapping, 1)
+        row, column = mapping[m, 1], mapping[m, 2]
+        value = stress_N[row, column]
+        for k in axes(mapping, 1)
+            k_row, k_column = mapping[k, 1], mapping[k, 2]
+            factor = k_row == k_column ? 1.0 : 2.0
+            value += hooke[i, m, k] * factor * strain_increment[k_row, k_column]
+        end
+        stress_NP1[row, column] = value
+        stress_NP1[column, row] = value
+    end
+    return SMatrix(stress_NP1)
+end
+
+"Tangent `∂σ/∂ε` of point `i`: its Hooke matrix (Voigt)."
+function point_stress_tangent(p::CorrespondenceElasticParams, fields, i::Int64, ::Val{2})
+    return SMatrix{3,3,Float64}(view(fields.hooke_matrix, i, :, :))
+end
+function point_stress_tangent(p::CorrespondenceElasticParams, fields, i::Int64, ::Val{3})
+    return SMatrix{6,6,Float64}(view(fields.hooke_matrix, i, :, :))
+end
+
+voigt_mapping(::Val{2}) = get_mapping(2)::SMatrix{3,2,Int64,6}
+voigt_mapping(::Val{3}) = get_mapping(3)::SMatrix{6,2,Int64,12}
 
 """
     init_model(nodes, p, material, block)

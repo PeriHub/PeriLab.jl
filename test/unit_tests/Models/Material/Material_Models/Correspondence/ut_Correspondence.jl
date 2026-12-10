@@ -186,3 +186,62 @@ include("../../tangent_test_helpers.jl")
                        rtol = 1e-6, atol = 1e-9)
     end
 end
+
+@testset "tangent vs finite differences, oriented material" begin
+    ET = PeriLab.Solver_Manager.Element_Tangent
+    DM = PeriLab.Data_Manager
+    for (dof, symmetry, angles) in ((2, "transverse isotropic plane stress", [30.0, 0.0]),
+                                    (3, "transverse isotropic", [15.0, -40.0, 75.0])),
+        linear_strain in (true, false)
+        undeformed_bond = bond_element_setup(dof, 7)
+        nlist = DM.get_nlist()
+        volume = DM.get_field("Volume")
+        omega = DM.get_field("Influence Function")
+        damage = DM.get_bond_damage("NP1")
+        F = DM.create_constant_node_tensor_field("Deformation Gradient", Float64, dof)
+        Kinv = DM.create_constant_node_tensor_field("Inverse Shape Tensor", Float64, dof)
+        Kinv[1, :, :] = inv(sum(omega[1][q] * damage[1][q] * volume[nlist[1][q]] *
+                                (undeformed_bond[q] * undeformed_bond[q]')
+                                for q in eachindex(undeformed_bond)))
+        DM.set_rotation(true)
+        angle_field = DM.create_constant_node_vector_field("Angles", Float64, dof)
+        angle_field[1, :] = angles
+        rotation_tensor = DM.create_constant_node_tensor_field("Rotation Tensor", Float64,
+                                                               dof)
+        rotation_tensor[1, :, :] = PeriLab.Geometry.rotation_tensor(angles, dof)
+        material = typed_block_material(Dict("Material Model" => "Correspondence Elastic",
+                                             "Young's Modulus X" => 13.5,
+                                             "Young's Modulus Y" => 0.9,
+                                             "Poisson's Ratio XY" => 0.27,
+                                             "Poisson's Ratio YZ" => 0.4,
+                                             "Shear Modulus XY" => 0.45,
+                                             "Shear Modulus YZ" => 0.3,
+                                             "Symmetry" => symmetry,
+                                             "Zero Energy Control" => "Global",
+                                             "Linear Strain" => linear_strain); dof = dof)
+        CorrespondenceUT.init_model([1], material, 1)
+        η = [SVector{dof,Float64}(0.05 .* (rand(dof) .- 0.5)) for _ in 1:7]
+
+        function forces(η)
+            set_bond_displacements!(undeformed_bond, η)
+            PeriLab.Geometry.compute_deformation_gradients!(F, [1], dof, nlist, volume,
+                                                            omega, damage,
+                                                            DM.get_field("Deformed Bond Geometry",
+                                                                         "NP1"),
+                                                            DM.get_field("Bond Geometry"),
+                                                            Kinv)
+            CorrespondenceUT.compute_model([1], material, 1, 0.0, 1.0)
+            return copy(DM.get_field("Bond Forces")[1])
+        end
+
+        forces(η)
+        @test CorrespondenceUT.tangent_available(material)
+        tangent = CorrespondenceUT.tangent_buffer(Val(dof))
+        ET.resize_tangent!(tangent, nlist[1])
+        CorrespondenceUT.compute_tangent!(tangent,
+                                          CorrespondenceUT.tangent_fields(material), 1)
+        @test isapprox(tangent_matrix(tangent), numerical_bond_tangent(forces, η);
+                       rtol = 1e-6, atol = 1e-9)
+        DM.set_rotation(false)
+    end
+end
