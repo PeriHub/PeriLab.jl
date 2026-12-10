@@ -184,6 +184,8 @@ Initialize the logging; the log file is written to `output_dir` if one is given.
 function init_logging(filename::String, debug::Bool, silent::Bool, rank::Int64, size::Int64,
                       output_dir::String = "")
     global log_file, log_stream
+    # no handle of an earlier run (closed, or from the precompile workload in the package image)
+    log_stream = nothing
 
     filedirectory = dirname(filename)
     if isempty(filedirectory)

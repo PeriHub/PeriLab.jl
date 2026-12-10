@@ -26,6 +26,15 @@ pkg> app dev .
 
 This activates the dev environment and installs dependencies (see `Project.toml`). Also run `Pkg.instantiate()` to ensure `Manifest.toml` is up to date.
 
+**Precompile workload:** precompiling runs two tiny decks (`src/precompile/`, `@compile_workload` at the end of `src/PeriLab.jl`), so that a fresh process starts a run in seconds instead of compiling for ~1 min (every MPI rank, every API call). It makes each precompile after a change in `src/` ~80 s slower. While editing Julia code, switch it off locally (written to the git-ignored `LocalPreferences.toml`; delete the entry to switch it back on, e.g. while `app/dev.sh` serves real jobs):
+
+```julia
+using PrecompileTools, PeriLab
+PrecompileTools.Preferences.set_preferences!(PeriLab, "precompile_workload" => false; force = true)
+```
+
+Models and solvers register in `__init__`, which precompilation does not run; the workload calls the submodules' `__init__` first, and fails precompilation if a deck fails.
+
 ### Running the Application
 
 ```sh
@@ -47,6 +56,9 @@ mpiexecjl -n 2 -bind-to core julia -e 'using PeriLab' examples/DCB/DCBmodel.yaml
 
 # Hybrid MPI + threads: one core per thread for every rank
 mpiexecjl -n 4 -bind-to core:4 julia -t 4 -e 'using PeriLab' examples/DCB/DCBmodel.yaml
+
+# HTTP API (app/) against the working tree, without the Docker image (port 3000, needs uv)
+app/dev.sh
 ```
 
 ### Running Tests

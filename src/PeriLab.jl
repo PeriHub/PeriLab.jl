@@ -49,6 +49,7 @@ include("./IO/IO.jl")
 include("./Core/Solver/Solver_manager.jl")
 
 using MPI
+using PrecompileTools: @setup_workload, @compile_workload
 using TimerOutputs
 using Logging
 using ArgParse
@@ -311,7 +312,7 @@ function (@main)(ARGS)
         end
         return 0
     end
-    MPI.Init()
+    MPI.Initialized() || MPI.Init()
     comm = MPI.COMM_WORLD
     rank = MPI.Comm_rank(comm)
     if rank == 0
@@ -751,8 +752,43 @@ function write_summary(exit_code, error_message, ranks, t0, result_files, output
                                  nan_detected = Helpers.NAN_DETECTED[])
 end
 
-# The entry point compiled into the package image: otherwise every process (each MPI rank,
-# every `PeriLab --version`) infers `main` and the whole `run` tree below it (~35 s)
-precompile(main, (Vector{String},))
+# Calls the `__init__` of every submodule of `m` (registration only, so running it again at
+# load time is harmless).
+function init_submodules(m::Module, seen = Set{Module}())
+    for name in names(m; all = true)
+        sub = isdefined(m, name) ? getfield(m, name) : nothing
+        (sub isa Module && parentmodule(sub) === m && sub !== m && !(sub in seen)) ||
+            continue
+        push!(seen, sub)
+        isdefined(sub, :__init__) && sub.__init__()
+        init_submodules(sub, seen)
+    end
+end
+
+# Precompile workload: runs `main` on two tiny decks (2D PD Solid Elastic + Critical Energy with
+# Exodus/CSV output, 3D Correspondence Elastic), so that the entry point, the Verlet loop and the
+# common models are in the package image instead of compiled in every process (each MPI rank,
+# every API call). Neither deck loads licensed models. Developers switch it off locally with
+#   using PrecompileTools; PrecompileTools.Preferences.set_preferences!(PeriLab, "precompile_workload" => false; force = true)
+# (LocalPreferences.toml, git-ignored).
+@setup_workload begin
+    decks = [joinpath(@__DIR__, "precompile", deck)
+             for deck in ("small_2d.yaml", "correspondence_3d.yaml")]
+    @compile_workload begin
+        # models and solvers register in their __init__, which precompilation does not run
+        init_submodules(PeriLab)
+        mktempdir() do dir
+            for deck in decks
+                # a failing workload would silently precompile nothing
+                main(["-s", "-o", dir, deck]) == 0 && continue
+                logs = filter(endswith(".log"), readdir(dir; join = true))
+                error("precompile workload $(basename(deck)) failed:\n" *
+                      (isempty(logs) ? "no log" : read(last(logs), String)))
+            end
+        end
+        # no simulation state in the package image
+        Data_Manager.initialize_data()
+    end
+end
 
 end # module
