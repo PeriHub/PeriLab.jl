@@ -127,5 +127,7 @@ end
 end
 
 @testset "version info" begin
-    @test startswith(PeriLab.version_info(), "PeriLab $(PeriLab.PERILAB_VERSION) commit=")
+    line, license_error = PeriLab.version_info()
+    @test startswith(line, "PeriLab $(PeriLab.PERILAB_VERSION) commit=")
+    @test isnothing(license_error)
 end

@@ -263,12 +263,19 @@ end
 """
 	version_info()
 
-`PeriLab <version> commit=<sha>[-dirty] licensed_modules=<names>`, after loading the
-licensed modules (`PeriLab --version`).
+`(line, license_error)`: `line` is `PeriLab <version> commit=<sha>[-dirty] licensed_modules=<names>`,
+after loading the licensed modules (`PeriLab --version`). A failed license check leaves
+`licensed_modules` empty and returns its message as `license_error` (else `nothing`), so the
+version and commit are reported without the license server.
 """
 function version_info()
-    licensed = load_licensed_models()
-    return "PeriLab $PERILAB_VERSION commit=$(Logging_Module.git_commit(joinpath(@__DIR__, ".."))) licensed_modules=$(join(licensed, ','))"
+    licensed, license_error = try
+        load_licensed_models(), nothing
+    catch e
+        String[], e isa PeriLabError ? string(e.msg) : sprint(showerror, e)
+    end
+    line = "PeriLab $PERILAB_VERSION commit=$(Logging_Module.git_commit(joinpath(@__DIR__, ".."))) licensed_modules=$(join(licensed, ','))"
+    return line, license_error
 end
 
 """
@@ -281,8 +288,11 @@ This function serves as the entry point for the PeriLab application. It calls th
 function (@main)(ARGS)
     parsed_args = parse_commandline(ARGS)
     if parsed_args["version"]
-        println(version_info())
-        return 0
+        line, license_error = version_info()
+        println(line)
+        isnothing(license_error) && return 0
+        println(stderr, "license_error: ", replace(license_error, '\n' => ' '))
+        return 1
     end
     if parsed_args["json_schema"]
         JSON.json(stdout, parameter_schema())
@@ -740,5 +750,9 @@ function write_summary(exit_code, error_message, ranks, t0, result_files, output
                                  runtime = time() - t0, outputs = outputs,
                                  nan_detected = Helpers.NAN_DETECTED[])
 end
+
+# The entry point compiled into the package image: otherwise every process (each MPI rank,
+# every `PeriLab --version`) infers `main` and the whole `run` tree below it (~35 s)
+precompile(main, (Vector{String},))
 
 end # module

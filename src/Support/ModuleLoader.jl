@@ -546,13 +546,17 @@ function _fetch_and_verify_all(license_server_url::AbstractString,
     return entries
 end
 
+const LICENSE_REQUEST_TIMEOUT = 10 # s
+
 # HTTP request; errors on a non-2xx status. Returns the response and its body.
 function _request(url::AbstractString; method = "GET", headers = Pair{String,String}[],
                   body = nothing)
     output = IOBuffer()
     resp = try
+        # timeout: a hanging license server must not hang every run (and the API probes)
         Downloads.request(url; method = method, headers = headers, output = output,
-                          input = body === nothing ? nothing : IOBuffer(body))
+                          input = body === nothing ? nothing : IOBuffer(body),
+                          timeout = LICENSE_REQUEST_TIMEOUT)
     catch e
         e isa Downloads.RequestError || rethrow()
         @abort "$method $url failed: $(e.message)"

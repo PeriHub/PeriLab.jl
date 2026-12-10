@@ -31,6 +31,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import uuid
 from functools import lru_cache
 from pathlib import Path
@@ -45,7 +47,7 @@ from .jobs import Job, JobManager, JobStatus, _safe_relative_path, parse_summary
 # Configuration (override via environment variables / docker-compose)
 # --------------------------------------------------------------------------- #
 PERILAB_BIN = os.environ.get("PERILAB_BIN", "/app/PeriLab/bin/PeriLab")
-PERILAB_VERSION_FILE = "/app/Project.toml"
+PERILAB_VERSION_FILE = os.environ.get("PERILAB_VERSION_FILE", "/app/Project.toml")
 JOBS_DIR = Path(os.environ.get("PERILAB_JOBS_DIR", "/app/simulations"))
 MAX_CONCURRENT_JOBS = int(os.environ.get("MAX_CONCURRENT_JOBS", "10"))
 # Days to keep finished jobs; unset = keep forever
@@ -103,17 +105,43 @@ def _resolve_within_job(job: Job, rel_path: str) -> Path:
 # --------------------------------------------------------------------------- #
 # Health
 # --------------------------------------------------------------------------- #
-@lru_cache(maxsize=1)
-def _version_info() -> dict:
-    """``PeriLab --version``: version, commit and licensed modules (fixed per container)."""
-    out = subprocess.run(
-        [PERILAB_BIN, "--version"], capture_output=True, text=True, check=True, timeout=600
-    ).stdout.strip().splitlines()[-1]
-    info = {"version": out.split()[1] if len(out.split()) > 1 else None}
-    for item in out.split()[2:]:
-        key, _, value = item.partition("=")
-        info[key] = value
-    return info
+LICENSE_PROBE_TIMEOUT = 30  # s, PeriLab startup + license check
+LICENSE_RETRY_S = 60  # a failed license check is retried at most this often
+_license = {"modules": [], "error": "license check pending", "checked": float("-inf")}
+_license_probe = threading.Lock()  # held while the single probe runs
+
+
+def _probe_license() -> None:
+    """``PeriLab --version`` for the licensed modules; stores the result in ``_license``."""
+    modules, error = [], None
+    try:
+        r = subprocess.run([PERILAB_BIN, "--version"], capture_output=True, text=True,
+                           timeout=LICENSE_PROBE_TIMEOUT)
+        for item in (r.stdout.strip().splitlines() or [""])[-1].split():
+            if item.startswith("licensed_modules="):
+                modules = [m for m in item.partition("=")[2].split(",") if m]
+        if r.returncode != 0:
+            error = next((l.partition(":")[2].strip() for l in reversed(r.stderr.splitlines())
+                          if l.startswith("license_error:")),
+                         r.stderr.strip()[-500:] or f"PeriLab --version exited {r.returncode}")
+    except subprocess.TimeoutExpired:
+        error = f"PeriLab --version timed out ({LICENSE_PROBE_TIMEOUT} s)"
+    except OSError as e:
+        error = str(e)
+    finally:
+        global _license
+        _license = {"modules": modules, "error": error, "checked": time.monotonic()}
+        _license_probe.release()
+
+
+def _license_state() -> dict:
+    """Last license check; never blocks. Starts one background probe if none succeeded and
+    the last failure is older than LICENSE_RETRY_S (a success holds for the container)."""
+    state = _license
+    if (state["error"] is not None and time.monotonic() - state["checked"] > LICENSE_RETRY_S
+            and _license_probe.acquire(blocking=False)):
+        threading.Thread(target=_probe_license, daemon=True).start()
+    return state
 
 
 def _shm() -> dict:
@@ -129,10 +157,7 @@ def _shm() -> dict:
 def health():
     """Report service health, the PeriLab commit and the shared memory for MPI."""
     binary_found = Path(PERILAB_BIN).exists()
-    try:
-        version = _version_info() if binary_found else {}
-    except (OSError, subprocess.SubprocessError):
-        version = {}
+    license = _license_state() if binary_found else {"modules": [], "error": "binary not found"}
     shm = _shm()
     # Docker's default 64 MB /dev/shm is too small for parallel MPI jobs (SIGBUS)
     shm_ok = shm["shm_bytes"] is not None and shm["shm_bytes"] >= 1 << 30
@@ -140,9 +165,10 @@ def health():
         "status": "ok" if binary_found and shm_ok else "degraded",
         "perilab_binary": PERILAB_BIN,
         "binary_found": binary_found,
-        "perilab_version": version.get("version"),
-        "perilab_commit": version.get("commit"),
-        "licensed_modules": [m for m in version.get("licensed_modules", "").split(",") if m],
+        "perilab_version": _parse_perilab_version(),
+        "perilab_commit": os.environ.get("PERILAB_COMMIT"),
+        "licensed_modules": license["modules"],
+        "license_error": license["error"],
         "max_concurrent_jobs": MAX_CONCURRENT_JOBS,
         "mpi_launcher": MPI_LAUNCHER,
         "max_ranks_per_job": os.cpu_count(),
@@ -302,13 +328,14 @@ async def validate(
         shutil.rmtree(work, ignore_errors=True)
 
 
-INSPECT_TYPES = {"Gcode", "Kuka"}
+INSPECT_TYPES = {"Gcode", "Kuka", "Sinumerik"}
+INSPECT_TIMEOUT = 120  # s
 
 
 @app.post("/inspect", operation_id="inspect", summary="Inspect a toolpath program")
 async def inspect(
     program: UploadFile = File(..., description="Toolpath program (G-code or KUKA KRL)"),
-    type: str = Form(default="Gcode", description="Toolpath type: Gcode or Kuka (licensed)"),
+    type: str = Form(default="Gcode", description="Toolpath type: Gcode, Kuka or Sinumerik (licensed)"),
     start_command: Optional[str] = Form(default=None, description="Start Command as in the deck"),
     stop_command: Optional[str] = Form(default=None, description="Stop Command as in the deck"),
     end_command: Optional[str] = Form(default=None, description="End Command as in the deck"),
@@ -336,13 +363,16 @@ async def inspect(
                 cmd.append(f"--{key}={value}")
         try:
             result = await asyncio.to_thread(subprocess.run, cmd, cwd=work, capture_output=True,
-                                             text=True, timeout=600)
+                                             text=True, timeout=INSPECT_TIMEOUT)
         except subprocess.TimeoutExpired:
-            raise HTTPException(status_code=504, detail="PeriLab --inspect timed out (600 s)")
+            raise HTTPException(status_code=504,
+                                detail=f"PeriLab --inspect timed out ({INSPECT_TIMEOUT} s)")
         lines = result.stdout.strip().splitlines()
         if result.returncode != 0 or not lines:
             detail = result.stderr.strip() or result.stdout.strip() or "PeriLab --inspect failed"
-            raise HTTPException(status_code=400, detail=detail)
+            # the license server (licensed importers) failed, not the program
+            license_failed = "/api/v1/" in detail or "license check failed" in detail
+            raise HTTPException(status_code=502 if license_failed else 400, detail=detail)
         try:
             return json.loads(lines[-1])
         except json.JSONDecodeError as e:
