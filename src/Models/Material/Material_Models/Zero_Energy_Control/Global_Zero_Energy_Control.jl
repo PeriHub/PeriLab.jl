@@ -106,98 +106,38 @@ function _compute_control!(nodes::AbstractVector{Int64},
                            apply_zero_energy::Bool,
                            time::Float64,
                            dt::Float64)
+    apply_zero_energy || return nothing
     # function barrier on the dof: the fields below get concrete types
-    with_dof(D -> _compute_control!(nodes, apply_zero_energy, D))
+    with_dof(D -> update_zero_energy_stiffness!(nodes, D))
 end
 
-function _compute_control!(nodes::AbstractVector{Int64}, apply_zero_energy::Bool,
-                           ::Val{D}) where {D}
-    deformation_gradient = Data_Manager.get_field("Deformation Gradient")::NodeTensorField{Float64}
-    bond_force = Data_Manager.get_field("Bond Forces")::BondVectorState{Float64,D}
-    undeformed_bond = Data_Manager.get_field("Bond Geometry")::BondVectorState{Float64,D}
-    deformed_bond = Data_Manager.get_field("Deformed Bond Geometry",
-                                           "NP1")::BondVectorState{Float64,D}
-    omega = Data_Manager.get_field("Influence Function")::BondScalarState{Float64}
+# The forces -ω Z (F ξ - y) of the control are part of the correspondence bond forces
+# (Correspondence_Formulation.jl); the control provides the stiffness Z = C : K⁻¹.
+function update_zero_energy_stiffness!(nodes::AbstractVector{Int64}, ::Val{D}) where {D}
     Kinv = Data_Manager.get_field("Inverse Shape Tensor")::NodeTensorField{Float64}
     zStiff = Data_Manager.get_field("Zero Energy Stiffness")::NodeTensorField{Float64}
-
     # TODO performance: Z = C Kinv is rebuilt for all nodes every step, but only changes with
     # Kinv (bond damage). Build it in init and then only for the nodes flagged "Update",
     # like the shape tensor; UMATs need the full update.
-    if apply_zero_energy
-        # rotated materials: C rotated once in `init_model`
-        C = Data_Manager.get_field(Data_Manager.get_rotation() ?
-                                   "Zero Energy Material Gradient" :
-                                   "Material Gradient")::NodeTensorField{Float64}
-        zero_energy_mode_stiffness!(nodes, C, Kinv, zStiff, Val(D))
-    end
-    zero_energy_mode_forces!(nodes, zStiff, deformation_gradient, undeformed_bond,
-                             deformed_bond, omega, bond_force)
-    if Data_Manager.has_key("Zero Energy Reference")
-        # stateful control of the static thermo-mechanics: f = -ω Z (F X - x - r*)
-        add_reference_forces!(nodes, zStiff, omega,
-                              Data_Manager.get_field("Zero Energy Reference")::BondVectorState{Float64,
-                                                                                               D},
-                              bond_force)
-    end
+    # rotated materials: C rotated once in `init_model`
+    C = Data_Manager.get_field(Data_Manager.get_rotation() ?
+                               "Zero Energy Material Gradient" :
+                               "Material Gradient")::NodeTensorField{Float64}
+    zero_energy_mode_stiffness!(nodes, C, Kinv, zStiff, Val(D))
+    return nothing
 end
 
-"Adds `ω Z r*` of the reference `r*` (see Static_Thermomechanics) to the bond forces."
-function add_reference_forces!(nodes::AbstractVector{Int64},
-                               zStiff::NodeTensorField{Float64},
-                               omega::BondScalarState{Float64},
-                               reference::BondVectorState{Float64,D},
-                               bond_force::BondVectorState{Float64,D}) where {D}
-    @inbounds for iID in nodes
-        Z = node_tensor(zStiff, iID, Val(D))
-        r = reference[iID]
-        f = bond_force[iID]
-        w = omega[iID]
-        for jID in eachindex(r)
-            f[jID] += w[jID] * (Z * r[jID])
-        end
-    end
-end
+"""
+	compute_control(nodes::AbstractVector{Int64}, material, time::Float64, dt::Float64)
 
+Updates the zero energy stiffness `Z = C : K⁻¹` of `nodes` (not for UMAT materials, their
+stiffness comes from the UMAT).
+"""
 function compute_control(nodes::AbstractVector{Int64}, material, time::Float64, dt::Float64)
     _compute_control!(nodes,
                       !is_umat(material),
                       time,
                       dt)
-end
-
-"""
-    zero_energy_mode_forces!(nodes, zStiff, deformation_gradient, undeformed_bond, deformed_bond, omega, bond_force)
-
-Adds the zero energy mode forces `-ω Z (F X - x)` to the bond forces.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: The nodes
-- `zStiff::NodeTensorField{Float64}`: The zero energy stiffness
-- `deformation_gradient::NodeTensorField{Float64}`: The deformation gradient
-- `undeformed_bond::BondVectorState{Float64,D}`: The bond geometry
-- `deformed_bond::BondVectorState{Float64,D}`: The bond geometry at the next time step
-- `omega::BondScalarState{Float64}`: The influence function
-- `bond_force::BondVectorState{Float64,D}`: The bond force
-"""
-function zero_energy_mode_forces!(nodes::AbstractVector{Int64},
-                                  zStiff::NodeTensorField{Float64},
-                                  deformation_gradient::NodeTensorField{Float64},
-                                  undeformed_bond::BondVectorState{Float64,D},
-                                  deformed_bond::BondVectorState{Float64,D},
-                                  omega::BondScalarState{Float64},
-                                  bond_force::BondVectorState{Float64,D}) where {D}
-    @inbounds for iID in nodes
-        F = node_tensor(deformation_gradient, iID, Val(D))
-        Z = node_tensor(zStiff, iID, Val(D))
-        X = undeformed_bond[iID]
-        x = deformed_bond[iID]
-        w = omega[iID]
-        f = bond_force[iID]
-        @fastmath for jID in eachindex(X)
-            f[jID] -= w[jID] * (Z * (F * X[jID] - x[jID]))
-        end
-    end
 end
 
 """

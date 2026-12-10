@@ -6,9 +6,11 @@ writing a new model and for the solvers that consume forces and tangents.
 
 !!! note "Status"
     Implemented for the bond elements Bond-based Elastic and PD Solid Elastic
-    (`src/Models/Material/Element_Tangent.jl`). The integration point elements, the matrix
-    assembly of the tangent and the split between PeriLab and the licensed matrix modules
-    are design (see [Order of implementation](#Order-of-implementation)).
+    (`src/Models/Material/Element_Tangent.jl`) and for the correspondence formulation with
+    Correspondence Elastic (`Correspondence_Formulation.jl`). The material law interface per
+    point, the other formulations, the matrix assembly of the tangent and the split between
+    PeriLab and the licensed matrix modules are design (see
+    [Order of implementation](#Order-of-implementation)).
 
 ## Motivation
 
@@ -257,6 +259,46 @@ end
 The zero energy control of correspondence enters as `bond_stiffness` (and its forces as
 an additional bond force), not through the law.
 
+### Correspondence formulation (implemented)
+
+`Correspondence.compute_model` runs four steps, each a small function:
+
+1. `compute_strain_increment!`: Green-Lagrange strain (or `Linear Strain`) from the
+   deformation gradient of the pre-calculation, increment to step N
+2. `compute_stresses!`: the material parts (still node arrays, `compute_stresses`), rotated
+   into the material axes and back for oriented materials
+3. `Zero_Energy_Control.compute_zero_energy_control`: updates the stiffness `Z = C : K⁻¹`
+   only; the control forces are part of the bond forces
+4. `compute_bond_forces!`: per point (`@batch`) `bond_forces!(bond_force_i, fields, i)`,
+
+```math
+t_q = d_q \omega_q P K^{-1} \xi_q - \omega_q Z (F \xi_q - y_q) \;(+\, \omega_q Z r^*_q)
+```
+
+with `P = F S` (`P = σ` with `Linear Strain`).
+
+The point quantity of the tangent is the deformation gradient. With
+`a_q = K⁻¹ ξ_q`, `b_p = ω_p d_p V_(j_p) K⁻¹ ξ_p` (`∂F/∂η_p = (·) b_pᵀ`) and the first
+elasticity tensor `𝔸 = ∂vec(P)/∂vec(F)`:
+
+| Part | Value |
+|---|---|
+| `B_q` | `ω_q Z` |
+| `L_q` (`D × 2D²`) | `[d_q ω_q (a_qᵀ ⊗ I)   −ω_q (ξ_qᵀ ⊗ Z)]` |
+| `P` (`2D² × 2D²`) | `diag(𝔸, I)` |
+| `G_p` (`2D² × D`) | `[b_p ⊗ I; b_p ⊗ I]` |
+
+The deformation gradient appears twice (`R = 2D²`) because the damage `d_q` scales only
+the stress part, not the control part. `𝔸` of the elastic update `S = S_N + C : ΔE`:
+
+- `Linear Strain`: `𝔸_(ij)(kl) = C_ijkl`
+- otherwise: `𝔸_(ij)(kl) = δ_ik S_lj + Σ_(a,m) F_ia C_ajml F_km` (geometric and material part)
+
+`tangent_buffer(Val(D))`, `tangent_fields(material)` and
+`compute_tangent!(tangent, fields, i)` provide it; `tangent_available(material)` is true
+for Correspondence Elastic without material orientation. Step 2 moves the material
+tangent `C` behind the law interface, then plastic and UMAT laws and orientations follow.
+
 ## Linear models
 
 A tangent is constant only if **all** of these hold:
@@ -348,11 +390,14 @@ change:
 | PD Solid Elastic | 1 | 67.4 ms | 56.4 ms |
 | Bond-based Elastic | 4 | 31.8 ms | 18.2 ms |
 | PD Solid Elastic | 4 | 39.4 ms | 16.8 ms |
+| Correspondence Elastic, global control | 1 | 54.6 ms | 42.1 ms |
+| Correspondence Elastic, global control | 4 | 54.3 ms | 28.4 ms |
 
 The gain comes from one pass per point (weighted volume, dilatation and bond forces of a
 point are computed together, no intermediate bond fields) and from threading the
 bond-based loop, which was serial before (including the separate pass that multiplied
-by Young's modulus).
+by Young's modulus). Correspondence computes stress and control forces of a point in one
+threaded pass instead of two serial passes over all bonds.
 
 ## Approaches considered
 
@@ -370,8 +415,9 @@ by Young's modulus).
 3. ✓ Bond-based Elastic, then PD Solid Elastic (bond elements).
 4. Matrix consumer: assembly of `ElementTangent` into the CSR values with the
    distribution weights; static solver against the point path.
-5. Material law layer (`stress`, `stress_tangent`, `Material_Tangents.jl`) and the
-   correspondence formulation; then bond-associated.
+5. ✓ Correspondence formulation (forces and control per point, tangent with `F`).
+   Next: material law layer per point (`stress`, `stress_tangent`, `Material_Tangents.jl`)
+   with Elastic, then Plastic, UMAT/VUMAT, orientations, bond-associated.
 6. IGA-PD formulation (control points as degrees of freedom), from the `IGA_PD` prototypes.
 7. Split into PeriLab and licensed modules.
 8. ✓ Add this page to `docs/make.jl` under *Development*.

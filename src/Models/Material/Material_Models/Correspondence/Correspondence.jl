@@ -23,7 +23,11 @@ include("./Bond_Associated_Correspondence.jl")
 using .Bond_Associated_Correspondence
 using ....Material_Basis: compute_Piola_Kirchhoff_stress!
 using .......Helpers: invert, rotate, node_tensor, determinant, smat, matrix_diff!,
-                      fast_mul!, mat_mul!, each_call
+                      fast_mul!, mat_mul!, each_call, MINBATCH
+using Polyester: @batch
+using StaticArrays: SMatrix, MMatrix
+using ....Element_Tangent: ElementTangent
+import ....Element_Tangent: compute_tangent!
 using .......Geometry: compute_strain!, compute_linear_strain!
 
 export init_model
@@ -94,7 +98,8 @@ end
 """
     compute_correspondence_model(nodes, material, block, time, dt)
 
-Computes deformation gradient, strain increment and stresses of the correspondence parts.
+Computes the strains, the stresses of the material parts and the bond forces (including the
+zero energy control) of `nodes`.
 
 # Arguments
 - `nodes::AbstractVector{Int64}`: The block nodes.
@@ -108,92 +113,66 @@ function compute_correspondence_model(nodes::AbstractVector{Int64},
                                       block::Int64,
                                       time::Float64,
                                       dt::Float64)
-    rotation::Bool = Data_Manager.get_rotation()
-    dof::Int64 = Data_Manager.get_dof()
-    deformation_gradient::NodeTensorField{Float64} = Data_Manager.get_field("Deformation Gradient")
-    bond_force::BondVectorField{Float64} = Data_Manager.get_field("Bond Forces")
-    bond_damage::BondScalarState{Float64} = Data_Manager.get_bond_damage("NP1")
-    undeformed_bond::BondVectorField{Float64} = Data_Manager.get_field("Bond Geometry")
-    inverse_shape_tensor::NodeTensorField{Float64} = Data_Manager.get_field("Inverse Shape Tensor")
-    omega::BondScalarState{Float64} = Data_Manager.get_field("Influence Function")
-    strain_N::NodeTensorField{Float64} = Data_Manager.get_field("Strain", "N")
-    strain_NP1::NodeTensorField{Float64} = Data_Manager.get_field("Strain", "NP1")
-    stress_N::NodeTensorField{Float64} = Data_Manager.get_field("Cauchy Stress", "N")
-    stress_NP1::NodeTensorField{Float64} = Data_Manager.get_field("Cauchy Stress", "NP1")
-    strain_increment::NodeTensorField{Float64} = Data_Manager.get_field("Strain Increment")
-
-    if material.base.linear_strain
-        @timeit_debug "compute linear strain" compute_linear_strain!(nodes,
-                                                                     deformation_gradient,
-                                                                     strain_NP1)
-    else
-        @timeit_debug "compute strain" compute_strain!(nodes, deformation_gradient,
-                                                       strain_NP1)
+    @timeit_debug "strain increment" compute_strain_increment!(nodes, material)
+    @timeit_debug "stresses" compute_stresses!(nodes, material, time, dt)
+    @timeit_debug "zero energy stiffness" Zero_Energy_Control.compute_zero_energy_control(nodes,
+                                                                                          material,
+                                                                                          block,
+                                                                                          time,
+                                                                                          dt)
+    @timeit_debug "bond forces" compute_bond_forces!(nodes, formulation_fields(material))
+    if Data_Manager.has_key("Anisotropic Force Filter")
+        @timeit_debug "anisotropic bond damage" filter_failed_axes!(nodes,
+                                                                    Data_Manager.get_field("Bond Forces"),
+                                                                    Data_Manager.get_bond_damage("NP1"))
     end
-    @timeit_debug "compute matrix diff" matrix_diff!(strain_increment, nodes, strain_NP1,
-                                                     strain_N)
-    #@abort ""
-    if rotation
-        @timeit_debug "rotate forward" begin
-            rotation_tensor::NodeTensorField{Float64} = Data_Manager.get_field("Rotation Tensor")
-            rotate(nodes, stress_N, rotation_tensor, false)
-            rotate(nodes, strain_increment,
-                   rotation_tensor, false)
-        end
-    end
-
-    @timeit_debug "compute material" begin
-        # the parts of a composite have different types: a loop would box them
-        each_call(compute_stresses_part!, model_parts(material.model), nodes, dof,
-                  material, time, dt, strain_increment, stress_N, stress_NP1)
-    end
-
-    if rotation
-        @timeit_debug "rotate back" begin
-            rotate(nodes, stress_NP1, rotation_tensor, true)
-        end
-    end
-
-    # Linear Strain is geometrically linear: P = σ (F = I), consistent with the linear
-    # stiffness matrix of the matrix-based solvers (P = F σ adds a second-order load error
-    # for eigenstrains such as the thermal strain)
-    @timeit_debug "compute bond force" calculate_bond_force!(nodes,
-                                                             dof,
-                                                             material.base.linear_strain ?
-                                                             identity_gradient(deformation_gradient) :
-                                                             deformation_gradient,
-                                                             undeformed_bond,
-                                                             bond_damage,
-                                                             omega,
-                                                             inverse_shape_tensor,
-                                                             stress_NP1,
-                                                             bond_force)
-
-    force_filter::Bool = Data_Manager.has_key("Anisotropic Force Filter")
-
-    @timeit_debug "zero energy" Zero_Energy_Control.compute_zero_energy_control(nodes,
-                                                                                material,
-                                                                                block,
-                                                                                time,
-                                                                                dt)
-    if force_filter
-        @timeit_debug "anisotropic bond damage" filter_failed_axes!(nodes, bond_force,
-                                                                    bond_damage)
-    end
+    return nothing
 end
 
-"A zero field of the size of `F` with the identity in every node (cached per size)."
-const _IDENTITY_GRADIENT = Ref{Array{Float64,3}}(zeros(0, 0, 0))
-function identity_gradient(F::AbstractArray{Float64,3})
-    G = _IDENTITY_GRADIENT[]
-    if size(G) != size(F)
-        G = zeros(size(F))
-        for i in axes(G, 1), d in axes(G, 2)
-            G[i, d, d] = 1.0
-        end
-        _IDENTITY_GRADIENT[] = G
+"""
+    compute_strain_increment!(nodes, material)
+
+Strain of step N+1 from the deformation gradient (Green-Lagrange, or the linear strain
+with `Linear Strain`) and its increment to step N.
+"""
+function compute_strain_increment!(nodes::AbstractVector{Int64}, material)
+    deformation_gradient = Data_Manager.get_field("Deformation Gradient")::NodeTensorField{Float64}
+    strain_N = Data_Manager.get_field("Strain", "N")::NodeTensorField{Float64}
+    strain_NP1 = Data_Manager.get_field("Strain", "NP1")::NodeTensorField{Float64}
+    strain_increment = Data_Manager.get_field("Strain Increment")::NodeTensorField{Float64}
+    if material.base.linear_strain
+        compute_linear_strain!(nodes, deformation_gradient, strain_NP1)
+    else
+        compute_strain!(nodes, deformation_gradient, strain_NP1)
     end
-    return G
+    matrix_diff!(strain_increment, nodes, strain_NP1, strain_N)
+    return nothing
+end
+
+"""
+    compute_stresses!(nodes, material, time, dt)
+
+Stresses of step N+1 of all material parts. With material orientations the parts compute
+in material coordinates: stress of step N and strain increment are rotated forward, the
+new stress back.
+"""
+function compute_stresses!(nodes::AbstractVector{Int64}, material, time::Float64,
+                           dt::Float64)
+    dof = Data_Manager.get_dof()
+    strain_increment = Data_Manager.get_field("Strain Increment")::NodeTensorField{Float64}
+    stress_N = Data_Manager.get_field("Cauchy Stress", "N")::NodeTensorField{Float64}
+    stress_NP1 = Data_Manager.get_field("Cauchy Stress", "NP1")::NodeTensorField{Float64}
+    rotation = Data_Manager.get_rotation()
+    if rotation
+        rotation_tensor = Data_Manager.get_field("Rotation Tensor")::NodeTensorField{Float64}
+        rotate(nodes, stress_N, rotation_tensor, false)
+        rotate(nodes, strain_increment, rotation_tensor, false)
+    end
+    # the parts of a composite have different types: a loop would box them
+    each_call(compute_stresses_part!, model_parts(material.model), nodes, dof, material,
+              time, dt, strain_increment, stress_N, stress_NP1)
+    rotation && rotate(nodes, stress_NP1, rotation_tensor, true)
+    return nothing
 end
 
 function compute_stresses_part!(part, nodes, dof::Int64, material, time::Float64,
@@ -229,62 +208,6 @@ function filter_failed_axes!(nodes::AbstractVector{Int64},
     end
 end
 
-"""
-    calculate_bond_force(nodes::AbstractVector{Int64}, deformation_gradient::Array{Float64, 3}, undeformed_bond::Vector{Matrix{Float64}}, bond_damage::BondScalarState{Float64}, inverse_shape_tensor::Array{Float64, 3}, stress_NP1::Array{Float64, 3}, bond_force::Vector{Matrix{Float64}})
-
-Calculate bond forces for specified nodes based on deformation gradients.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: List of block nodes.
-- `deformation_gradient::SubArray`: Deformation gradient.
-- `undeformed_bond::BondVectorState{Float64}`: Undeformed bond geometry.
-- `bond_damage::BondScalarState{Float64}`: Bond damage.
-- `omega::BondScalarState{Float64}`: Influence function.
-- `inverse_shape_tensor::Array{Float64, 3}`: Inverse shape tensor.
-- `stress_NP1::Array{Float64, 3}`: Stress at time step n+1.
-- `bond_force::BondVectorState{Float64}`: Bond force.
-# Returns
-- `bond_force::BondVectorState{Float64}`: Bond force.
-"""
-function calculate_bond_force!(nodes::AbstractVector{Int64},
-                               dof::Int64,
-                               deformation_gradient::NodeTensorField{Float64},
-                               undeformed_bond::BondVectorState{Float64},
-                               bond_damage::BondScalarState{Float64},
-                               omega::BondScalarState{Float64},
-                               inverse_shape_tensor::NodeTensorField{Float64},
-                               stress_NP1::NodeTensorField{Float64},
-                               bond_force::BondVectorState{Float64,D}) where {D}
-    # the dimension of the bond vectors (D == dof) as a compile time constant; Val(dof)
-    # would dispatch dynamically and box the bond fields
-    calculate_bond_force!(bond_force, nodes, deformation_gradient, undeformed_bond,
-                          bond_damage, omega, inverse_shape_tensor, stress_NP1, Val(D))
-end
-
-# f_ij = ω d P K⁻¹ ξ with the first Piola-Kirchhoff stress P = F S. "Cauchy Stress" holds
-# S: the parts integrate C:ΔE with the Green-Lagrange strain E (rotation invariant); the
-# "Rotation Tensor" is the fixed material orientation, not the polar rotation of F. P Fᵀ
-# = F S Fᵀ is symmetric (angular momentum). Linear Strain passes F = I (P = σ, see
-# compute_correspondence_model). A singular F (node without bonds) is zero, so P = 0.
-function calculate_bond_force!(bond_force::BondVectorState{Float64},
-                               nodes::AbstractVector{Int64},
-                               deformation_gradient::NodeTensorField{Float64},
-                               undeformed_bond::BondVectorState{Float64},
-                               bond_damage::BondScalarState{Float64},
-                               omega::BondScalarState{Float64},
-                               inverse_shape_tensor::NodeTensorField{Float64},
-                               stress_NP1::NodeTensorField{Float64},
-                               ::Val{D}) where {D}
-    @inbounds for iID in nodes
-        T = node_tensor(deformation_gradient, iID, Val(D)) *
-            node_tensor(stress_NP1, iID, Val(D)) *
-            node_tensor(inverse_shape_tensor, iID, Val(D))
-        @fastmath for jID in eachindex(bond_damage[iID])
-            bond_force[iID][jID] = (bond_damage[iID][jID] * omega[iID][jID]) *
-                                   (T * SVector{D}(undeformed_bond[iID][jID]))
-        end
-    end
-    return nothing
-end
+include("./Correspondence_Formulation.jl")
 
 end

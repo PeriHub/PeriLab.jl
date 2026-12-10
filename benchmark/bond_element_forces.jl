@@ -2,14 +2,15 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-# Time of compute_model of Bond-based Elastic and PD Solid Elastic on a 3D lattice
+# Time of compute_model of Bond-based Elastic, PD Solid Elastic and Correspondence Elastic
+# (global zero energy control) on a 3D lattice
 # (horizon 3.015 dx, 122 bonds per inner point). Runs against any PeriLab version with the
 # same compute_model signature:
 #
 #   julia --project=<PeriLab checkout> -t 1 benchmark/bond_element_forces.jl [points per edge]
 
 using MPI
-using LinearAlgebra: norm
+using LinearAlgebra: norm, inv
 using StaticArrays: SVector
 import PeriLab
 MPI.Init()
@@ -76,12 +77,49 @@ function time_model(name::String, parameters::Dict, nodes::Vector{Int64}; repeat
     return minimum(@elapsed(compute()) for _ in 1:repeats)
 end
 
+"""
+Correspondence Elastic with the global zero energy control: deformation gradient (as the
+pre-calculation computes it) and inverse shape tensor are set up once, the timing covers
+`Correspondence.compute_model` (strain, stress, bond forces, zero energy control).
+"""
+function time_correspondence(nodes::Vector{Int64}; repeats = 20)
+    material = typed_block_material(Dict("Material Model" => "Correspondence Elastic",
+                                         "Young's Modulus" => 210e3,
+                                         "Poisson's Ratio" => 0.3,
+                                         "Zero Energy Control" => "Global"))
+    nlist = DM.get_nlist()
+    volume = DM.get_field("Volume")
+    omega = DM.get_field("Influence Function")
+    damage = DM.get_bond_damage("NP1")
+    bond = DM.get_field("Bond Geometry")
+    inverse_shape_tensor = DM.create_constant_node_tensor_field("Inverse Shape Tensor",
+                                                                Float64, 3)
+    deformation_gradient = DM.create_constant_node_tensor_field("Deformation Gradient",
+                                                                Float64, 3)
+    for i in nodes
+        shape_tensor = sum(omega[i][q] * damage[i][q] * volume[nlist[i][q]] *
+                           (bond[i][q] * bond[i][q]') for q in eachindex(bond[i]))
+        inverse_shape_tensor[i, :, :] = inv(shape_tensor)
+    end
+    PeriLab.Geometry.compute_deformation_gradients!(deformation_gradient, nodes, 3, nlist,
+                                                    volume, omega, damage,
+                                                    DM.get_field("Deformed Bond Geometry",
+                                                                 "NP1"), bond,
+                                                    inverse_shape_tensor)
+    MAT.Correspondence.init_model(nodes, material, 1)
+    compute() = MAT.Correspondence.compute_model(nodes, material, 1, 0.0, 1.0)
+    compute()
+    return minimum(@elapsed(compute()) for _ in 1:repeats)
+end
+
 points_per_edge = isempty(ARGS) ? 40 : parse(Int64, ARGS[1])
 nnodes, nbonds = setup(points_per_edge)
 nodes = collect(1:nnodes)
 bond_based = time_model("Bond-based Elastic", Dict("Young's Modulus" => 210e3), nodes)
 pd_solid = time_model("PD Solid Elastic",
                       Dict("Bulk Modulus" => 175e3, "Shear Modulus" => 80e3), nodes)
+correspondence = time_correspondence(nodes)
 println("threads=$(Threads.nthreads()) nodes=$nnodes bonds=$nbonds")
 println("Bond-based Elastic  $(round(1e3 * bond_based; digits = 3)) ms")
 println("PD Solid Elastic    $(round(1e3 * pd_solid; digits = 3)) ms")
+println("Correspondence      $(round(1e3 * correspondence; digits = 3)) ms")
