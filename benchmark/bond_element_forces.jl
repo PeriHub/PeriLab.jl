@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Time of compute_model of Bond-based Elastic and PD Solid Elastic on a 3D lattice
+# (horizon 3.015 dx, 122 bonds per inner point). Runs against any PeriLab version with the
+# same compute_model signature:
+#
+#   julia --project=<PeriLab checkout> -t 1 benchmark/bond_element_forces.jl [points per edge]
+
+using MPI
+using LinearAlgebra: norm
+using StaticArrays: SVector
+import PeriLab
+MPI.Init()
+
+const DM = PeriLab.Data_Manager
+const MAT = PeriLab.Solver_Manager.Model_Factory.Material
+
+include(joinpath(pkgdir(PeriLab), "test", "helper.jl"))
+
+function lattice(points_per_edge::Int64, horizon::Float64)
+    coordinates = [SVector{3,Float64}(x, y, z)
+                   for z in 1:points_per_edge for y in 1:points_per_edge
+                   for x in 1:points_per_edge]
+    reach = floor(Int64, horizon)
+    offsets = [SVector{3,Float64}(a, b, c)
+               for a in (-reach):reach for b in (-reach):reach
+               for c in (-reach):reach
+               if 0 < norm(SVector(a, b, c)) <= horizon]
+    index(p) = Int64(p[1] + (p[2] - 1) * points_per_edge +
+                     (p[3] - 1) * points_per_edge^2)
+    inside(p) = all(1 .<= p .<= points_per_edge)
+    nlist = [[index(c + o) for o in offsets if inside(c + o)] for c in coordinates]
+    return coordinates, nlist
+end
+
+function setup(points_per_edge::Int64)
+    horizon = 3.015
+    coordinates, neighbor_lists = lattice(points_per_edge, horizon)
+    nnodes = length(coordinates)
+    DM.initialize_data()
+    DM.set_num_controller(nnodes)
+    DM.set_dof(3)
+    number_of_neighbors = DM.create_constant_node_scalar_field("Number of Neighbors", Int64)
+    number_of_neighbors .= length.(neighbor_lists)
+    nlist = DM.create_constant_bond_scalar_state("Neighborhoodlist", Int64)
+    DM.create_constant_node_scalar_field("Horizon", Float64) .= horizon
+    DM.create_constant_node_scalar_field("Volume", Float64) .= 1.0
+    DM.create_constant_bond_vector_state("Bond Forces", Float64, 3)
+    DM.create_constant_bond_scalar_state("Temporary Bond Field", Float64)
+    DM.create_bond_scalar_state("Bond Damage", Float64; default_value = 1)
+    _, deformed_bond = DM.create_bond_vector_state("Deformed Bond Geometry", Float64, 3)
+    _, deformed_length = DM.create_bond_scalar_state("Deformed Bond Length", Float64)
+    DM.create_constant_bond_scalar_state("Influence Function", Float64; default_value = 1)
+    bond = DM.create_constant_bond_vector_state("Bond Geometry", Float64, 3)
+    bond_length = DM.create_constant_bond_scalar_state("Bond Length", Float64)
+    for i in 1:nnodes
+        nlist[i] .= neighbor_lists[i]
+        for (q, j) in enumerate(neighbor_lists[i])
+            bond[i][q] = coordinates[j] - coordinates[i]
+            bond_length[i][q] = norm(bond[i][q])
+            deformed_bond[i][q] = 1.001 * bond[i][q] + SVector(1e-4 * q, 0.0, -2e-4)
+            deformed_length[i][q] = norm(deformed_bond[i][q])
+        end
+    end
+    return nnodes, sum(length, neighbor_lists)
+end
+
+function time_model(name::String, parameters::Dict, nodes::Vector{Int64}; repeats = 20)
+    material = typed_block_material(merge(Dict("Material Model" => name), parameters))
+    model_module = parentmodule(PeriLab.ParameterSpec.lookup_model(:material, name))
+    model_module.init_model(nodes, material.model, material, 1)
+    compute() = model_module.compute_model(nodes, material.model, material, 1, 0.0, 1.0)
+    compute()
+    return minimum(@elapsed(compute()) for _ in 1:repeats)
+end
+
+points_per_edge = isempty(ARGS) ? 40 : parse(Int64, ARGS[1])
+nnodes, nbonds = setup(points_per_edge)
+nodes = collect(1:nnodes)
+bond_based = time_model("Bond-based Elastic", Dict("Young's Modulus" => 210e3), nodes)
+pd_solid = time_model("PD Solid Elastic",
+                      Dict("Bulk Modulus" => 175e3, "Shear Modulus" => 80e3), nodes)
+println("threads=$(Threads.nthreads()) nodes=$nnodes bonds=$nbonds")
+println("Bond-based Elastic  $(round(1e3 * bond_based; digits = 3)) ms")
+println("PD Solid Elastic    $(round(1e3 * pd_solid; digits = 3)) ms")
