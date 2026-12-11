@@ -71,6 +71,72 @@ The difference between non-compensated and compensated zero-energy models is giv
 ![](../assets/bending_zero_energy_modes.png)
 ![](../assets/bending_no_zero_energy_modes.png)
 
+### Mode analysis
+
+The eigenmodes of the stiffness matrix show how well a stabilization works. Zero-energy modes are modes that oscillate from point to point and have a much too small eigenvalue. The static response to a load $\mathbf{b}$ is
+
+$$\mathbf{u}=\sum_k\frac{\boldsymbol{\varphi}_k^T\mathbf{b}}{\lambda_k}\boldsymbol{\varphi}_k,$$
+
+so such a mode becomes visible if the load has a part in its direction and its eigenvalue $\lambda_k$ is small.
+
+The example is a plate of 10 mm × 5 mm (plane stress, $E=3$ GPa, $\nu=0.33$, linear strain) with 21 × 11 points ($\Delta x=0.5$ mm) and the horizons $\delta/\Delta x=2,3,4$. Compared are
+
+- **CPD**: correspondence without stabilization,
+- **CPD + ZEC**: with the global control of Wan et al. [WanJ2019](@cite),
+- **BA**: bond-associated correspondence (`Bond Associated`, accuracy order 1),
+- **HPPD4, HPPD8**: [horizon-partition correspondence](https://doi.org/10.1016/j.cma.2025.118340) with 4 and 8 partitions (`Horizon Partitions`, licensed module).
+
+#### Comparison with finite elements
+
+The modes of the free plate are compared with bilinear finite elements (element size $\Delta x/4$). Each finite element mode $\boldsymbol{\psi}_j$ is paired with the peridynamic mode $\boldsymbol{\varphi}_i$ of the largest modal assurance criterion
+
+$$\text{MAC}_{ij}=\frac{(\boldsymbol{\varphi}_i^T\boldsymbol{\psi}_j)^2}{(\boldsymbol{\varphi}_i^T\boldsymbol{\varphi}_i)(\boldsymbol{\psi}_j^T\boldsymbol{\psi}_j)}.$$
+
+A method reproduces a mode if both the eigenvalue ratio and the MAC are close to one.
+
+![](../assets/zero_energy_modes_mac.png)
+
+Number of the 40 lowest finite element modes with MAC > 0.9:
+
+| ``\delta/\Delta x`` | CPD + ZEC | BA | HPPD4 | HPPD8 |
+|---|---|---|---|---|
+| 2 | 6 | 23 | 22 | 1 |
+| 3 | 2 | 15 | 11 | 12 |
+| 4 | 2 | 9 | 6 | 5 |
+
+- The global control removes the soft modes, but it also changes the physical ones. Most of the paired eigenvalues are too large, and the mode shapes differ already for low modes. A sorted list of eigenvalues does not show this.
+- BA reproduces the most mode shapes for each horizon. Its eigenvalues are too small, increasingly so for higher modes.
+- HPPD4 loses the higher modes for $\delta/\Delta x\geq 3$. HPPD8 fails for $\delta/\Delta x=2$, where a partition contains too few bonds.
+- All methods lose mode shapes with a growing horizon.
+
+!!! info "Limits of the comparison"
+    The grid is coarse, so the higher modes are hardly resolved. Modes with close eigenvalues can mix, which lowers the MAC. The stiffness matrices are symmetrized.
+
+#### Loads that trigger the modes
+
+The left edge is clamped and the plate is loaded by a body force, by loads distributed over the right edge, by single nodal forces and by an edge load with an edge crack (broken bonds). The oscillation of the displacement is measured on the interior points with the five-point Laplacian $\Delta_h$ (without the factor $1/\Delta x^2$)
+
+$$r(\mathbf{u})=\frac{\lVert\Delta_h\mathbf{u}\rVert}{8\lVert\mathbf{u}\rVert}.$$
+
+It is one for a checkerboard and close to zero for a smooth field. The reference are bilinear finite elements on the same grid.
+
+![](../assets/zero_energy_modes_load_cases.png)
+
+- Without stabilization every load triggers the modes, including smooth ones. The same holds for HPPD8 with $\delta/\Delta x=2$.
+- Of the loads without a crack, the single force inside the plate is the strongest trigger for BA and HPPD4 at each horizon. For HPPD4 and $\delta/\Delta x=4$ the oscillation is about 18 times that of the finite elements, for BA about 4 times and for the global control about 3 times. The loaded point moves out of the smooth field:
+
+![](../assets/zero_energy_modes_point_load.png)
+
+- The crack raises $r$ for the finite elements as well, because the displacement jumps across it. The stabilized methods stay close to this reference, except HPPD8 with $\delta/\Delta x=2$. In this example the crack does not trigger additional modes.
+
+#### Conclusion
+
+None of the methods removes the problem completely. The global control keeps the oscillations small in all cases, but changes the physical modes. BA keeps the mode shapes best, but is too soft. For practical use:
+
+- Use a stabilization for every correspondence model.
+- Distribute loads and supports over several points instead of a single one.
+- Prefer a small horizon if the dynamic behavior matters; do not combine 8 partitions with $\delta/\Delta x=2$.
+
 
 ## Bond-associated correspondence Peridynamics
 
