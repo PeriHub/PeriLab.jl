@@ -8,6 +8,14 @@ SPDX-License-Identifier: BSD-3-Clause
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `Implicit Thermal` option of Linear Static Matrix Based: backward Euler thermal steps
+  (matrix-free CG with the analytic diagonal of the heat flow as preconditioner), stable
+  for any time step; also for thermal-only runs without Material Models
+
 ## [3.1.0] - 2026-12-08
 
 ### Added

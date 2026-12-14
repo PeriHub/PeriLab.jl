@@ -36,14 +36,16 @@ using ..Solver_Common: TimeWindow, SolverRun, SolverContext, StepClock, StepFail
     "LU (direct, Matrix Backend: SparseArrays) or BiCGStab (iterative with Jacobi, Matrix Backend: CPU, GPU or Mixed)"
     linear_solver::String = opt("Linear Solver"; default = "LU",
                                 allowed = ["LU", "BiCGStab"])
-    "Relative residual at which BiCGStab stops"
+    "Relative residual at which BiCGStab (and CG of Implicit Thermal) stops"
     linear_solver_tolerance::Float64 = opt("Linear Solver Tolerance"; default = 1e-10,
                                            min = 0)
-    "BiCGStab iterations after which a step fails (StepFailed)"
+    "BiCGStab (and CG of Implicit Thermal) iterations after which a step fails (StepFailed)"
     linear_solver_maximum_iterations::Int64 = opt("Linear Solver Maximum Iterations";
                                                   default = 20000, min = 1)
     "Explicit thermal (and additive activation) steps per static solve, each with dt / Thermal Substeps; the mechanics runs once per step with the temperature at its end (Matrix Backend: SparseArrays only)"
     thermal_substeps::Int64 = opt("Thermal Substeps"; default = 1, min = 1)
+    "Backward Euler thermal steps instead of explicit ones: stable for any time step (thin layers, fine meshes), each solved matrix-free with CG (Linear Solver Tolerance, Linear Solver Maximum Iterations); also without Material Models (thermal only). Matrix Backend: SparseArrays, one MPI rank"
+    implicit_thermal::Bool = opt("Implicit Thermal"; default = false)
 end
 
 function check!(p::LinearStaticMatrixParams, path::String, ctx::ParseContext)
@@ -52,11 +54,16 @@ function check!(p::LinearStaticMatrixParams, path::String, ctx::ParseContext)
         add_error!(ctx, join_path(path, "Thermal Substeps"),
                    "is only supported with Matrix Backend: SparseArrays")
     end
+    if p.implicit_thermal && p.matrix_backend != "SparseArrays"
+        add_error!(ctx, join_path(path, "Implicit Thermal"),
+                   "is only supported with Matrix Backend: SparseArrays")
+    end
 end
 __init__() = register_solver("Linear Static Matrix Based", LinearStaticMatrixParams)
 
 using ..Model_Factory: compute_stiff_matrix_compatible_models,
-                       compute_matrix_based_bond_forces
+                       compute_matrix_based_bond_forces, compute_heat_flow!,
+                       thermal_active_nodes, heat_flow_diagonal!
 
 using ..Correspondence_matrix_based: init_model, init_matrix, rebuild_matrix_with_moduli!,
                                      compute_model
@@ -138,6 +145,18 @@ function init_solver(options::LinearStaticMatrixParams,
     # because for static analysis it is a virtual case
     # for thermal analysis this must be adopted and dt and nsteps must be computed
     dt = (final_time - initial_time) / nsteps
+
+    if options.implicit_thermal
+        "Thermal" in models ||
+            @abort "Implicit Thermal of the Linear Static Matrix Based solver needs Thermal Models."
+        Data_Manager.get_max_rank() == 1 ||
+            @abort "Implicit Thermal of the Linear Static Matrix Based solver runs on one MPI rank only."
+    end
+    if !("Material" in models)
+        options.implicit_thermal ||
+            @abort "The Linear Static Matrix Based solver without Material Models needs Implicit Thermal: true."
+        return TimeWindow(initial_time, final_time, dt, nsteps), nothing
+    end
 
     for (block, nodes) in pairs(block_nodes)
         material = Data_Manager.get_block_models(block).material
@@ -292,6 +311,187 @@ function thermal_substep!(ws::LinearStaticWorkspace, run::SolverRun, ctx::Solver
 end
 
 """
+    implicit_thermal_steps!(run, ctx, clock)
+
+The implicit thermal steps of a static step: `Thermal Substeps` steps of dt / Thermal
+Substeps up to `clock.time` (as the explicit sub-steps, the first step has only the last
+one). The last step leaves its state in NP1. `StepFailed` if one fails.
+"""
+function implicit_thermal_steps!(run::SolverRun, ctx::SolverContext, clock::StepClock)
+    n_sub = run.params.options.thermal_substeps
+    dt = clock.dt / n_sub
+    for k in (clock.idt > 1 ? 1 : n_sub):n_sub
+        failed = implicit_thermal_step!(run, ctx, clock.time - (n_sub - k) * dt,
+                                        clock.step_time - (n_sub - k) * dt, dt;
+                                        switch = k < n_sub)
+        failed === nothing || return failed
+    end
+    return nothing
+end
+
+"""
+    implicit_thermal_step!(run, ctx, time, step_time, dt; switch)
+
+One backward Euler thermal step `ρc (T - T_N) / dt + Q(T) = 0` inside a static step.
+`Q` is the heat flow: the models of the `:parabolic` phase (additive activation, heat
+sources, ...) run once at `T_N` and give the part `b` that does not depend on the
+temperature; the thermal models are affine in `T`, `Q(T) = Q_th(T) + b` (radiation is
+linearized: one secant step). The increment solves `(ρc/dt + A) δ = -Q(T_N)` on the active
+nodes without a Dirichlet temperature, matrix-free: `A δ = Q_th(T_N + δ) - Q_th(T_N)`, with
+CG (A of the thermal flow and heat transfer is symmetric) and the Jacobi preconditioner
+`ρc/dt + diag A` (`heat_flow_diagonal!`); BiCGStab if CG fails (e.g. a model with an
+unsymmetric flow). The heat transfer is evaluated without its explicit relaxation
+(dt = 0). Switches the thermal fields to N if `switch`; returns `StepFailed` if neither
+converges.
+"""
+function implicit_thermal_step!(run::SolverRun, ctx::SolverContext, time::Float64,
+                                step_time::Float64, dt::Float64; switch::Bool)
+    nnodes = Data_Manager.get_nnodes()
+    active_list = Data_Manager.get_field("Active")::Vector{Bool}
+    temperature = Data_Manager.get_field("Temperature", "NP1")::Vector{Float64}
+    heat_flow = Data_Manager.get_field("Heat Flow", "NP1")::Vector{Float64}
+    delta_T = Data_Manager.get_field("Delta Temperature")::Vector{Float64}
+    options = run.params.options
+
+    # activation, sources and heat flow at T_N (Additive runs before Thermal)
+    delta_T .= 0
+    heat_flow .= 0
+    active_nodes = find_active_nodes(active_list, Data_Manager.get_field("Active Nodes"),
+                                     1:nnodes)
+    compute_parabolic_problems_before_model_evaluation(active_nodes, run)
+    apply_bc_dirichlet(["Temperature"], ctx.bcs, time, step_time)
+    compute_stiff_matrix_compatible_models(ctx.block_nodes, dt, time, run.models,
+                                           synchronise_field; phase = :parabolic)
+    T0 = temperature[1:nnodes]
+    source = heat_flow[1:nnodes]
+    thermal_nodes = thermal_active_nodes(ctx.block_nodes)
+    compute_heat_flow!(thermal_nodes, time, dt)
+    source .-= @view heat_flow[1:nnodes]
+    compute_heat_flow!(thermal_nodes, time, 0.0)
+    Q_th0 = heat_flow[1:nnodes]
+
+    fixed = falses(nnodes)
+    for bc in values(ctx.bcs)
+        bc.variable == "Temperature" && bc.type == "Dirichlet" &&
+            (fixed[bc.node_set] .= true)
+    end
+    free = [i for i in 1:nnodes if active_list[i] && !fixed[i]]
+    density = Data_Manager.get_field("Density")::Vector{Float64}
+    heat_capacity = Data_Manager.get_field("Specific Heat Capacity")::Vector{Float64}
+    c = [density[i] * heat_capacity[i] / dt for i in free]
+    all(>(0), c) ||
+        @abort "Implicit Thermal: density and specific heat capacity must be positive on all active nodes."
+
+    # y = (ρc/dt + A) x on the free nodes
+    function apply!(y, x)
+        @views temperature[1:nnodes] .= T0
+        @views temperature[free] .+= x
+        compute_heat_flow!(thermal_nodes, time, 0.0)
+        @. y = c * x + $(view(heat_flow, free)) - $(view(Q_th0, free))
+        return y
+    end
+    rhs = -(Q_th0[free] .+ source[free])
+    diag = zeros(length(temperature))
+    heat_flow_diagonal!(diag, thermal_nodes, time)
+    precond = [1 / (c[k] + max(diag[i], 0.0)) for (k, i) in enumerate(free)]
+    tol = options.linear_solver_tolerance
+    maxiter = options.linear_solver_maximum_iterations
+    δ, converged, iterations = cg(apply!, rhs, precond, tol, maxiter)
+    if converged
+        @debug "Implicit thermal step: $iterations CG iterations"
+    else
+        δ, converged, iterations = bicgstab(apply!, rhs, precond, tol, maxiter)
+        converged ||
+            return StepFailed("Implicit Thermal: CG and BiCGStab did not converge after $iterations iterations")
+        @debug "Implicit thermal step: CG failed, $iterations BiCGStab iterations"
+    end
+
+    @views temperature[1:nnodes] .= T0
+    @views temperature[free] .+= δ
+    compute_heat_flow!(thermal_nodes, time, 0.0)
+    @views heat_flow[1:nnodes] .+= source
+    check_inf_or_nan(temperature, "Temperature")
+    switch && Data_Manager.switch_NP1_to_N(["Temperature", "Heat Flow"])
+    return nothing
+end
+
+"""
+    cg(apply!, b, precond, tol, maxiter) -> (x, converged, iterations)
+
+Preconditioned conjugate gradients for the symmetric positive definite operator
+`apply!(y, x)` (y = A x) with the diagonal preconditioner `precond` (the inverse diagonal),
+starting at x = 0; converged at |r| <= tol |b|. Not converged at a non-positive curvature
+`p'Ap` (the operator is not SPD).
+"""
+function cg(apply!, b::Vector{Float64}, precond::Vector{Float64}, tol::Float64,
+            maxiter::Int)
+    x = zero(b)
+    r = copy(b)
+    limit = tol * norm(b)
+    norm(r) <= limit && return x, true, 0
+    z = precond .* r
+    p = copy(z)
+    q = zero(b)
+    rz = dot(r, z)
+    for it in 1:maxiter
+        apply!(q, p)
+        pq = dot(p, q)
+        pq > 0 || return x, false, it
+        alpha = rz / pq
+        @. x += alpha * p
+        @. r -= alpha * q
+        norm(r) <= limit && return x, true, it
+        @. z = precond * r
+        rz_new = dot(r, z)
+        @. p = z + (rz_new / rz) * p
+        rz = rz_new
+    end
+    return x, false, maxiter
+end
+
+"""
+    bicgstab(apply!, b, precond, tol, maxiter) -> (x, converged, iterations)
+
+BiCGStab with right diagonal preconditioning `precond` (the inverse diagonal) for the
+operator `apply!(y, x)` (y = A x), starting at x = 0; converged at |r| <= tol |b|.
+"""
+function bicgstab(apply!, b::Vector{Float64}, precond::Vector{Float64}, tol::Float64,
+                  maxiter::Int)
+    x = zero(b)
+    r = copy(b)
+    r0 = copy(b)
+    p = zero(b)
+    v = zero(b)
+    t = zero(b)
+    phat = zero(b)
+    shat = zero(b)
+    limit = tol * norm(b)
+    norm(r) <= limit && return x, true, 0
+    rho, alpha, omega = 1.0, 1.0, 1.0
+    for it in 1:maxiter
+        rho_new = dot(r0, r)
+        @. p = r + (rho_new / rho) * (alpha / omega) * (p - omega * v)
+        @. phat = precond * p
+        apply!(v, phat)
+        alpha = rho_new / dot(r0, v)
+        s = r # in place: r becomes s
+        @. s = r - alpha * v
+        if norm(s) <= limit
+            @. x += alpha * phat
+            return x, true, it
+        end
+        @. shat = precond * s
+        apply!(t, shat)
+        omega = dot(t, s) / dot(t, t)
+        @. x += alpha * phat + omega * shat
+        @. r = s - omega * t
+        norm(r) <= limit && return x, true, it
+        rho = rho_new
+    end
+    return x, false, maxiter
+end
+
+"""
     prepare_solver(run::SolverRun{LinearStaticMatrixParams}, ctx::SolverContext)
 
 Fetches the fields, the stiffness matrix and the active nodes.
@@ -317,7 +517,8 @@ function prepare_solver(run::SolverRun{LinearStaticMatrixParams}, ctx::SolverCon
                                  Data_Manager.get_field("Delta Displacements"),
                                  run.params.options.matrix_update,
                                  active_nodes,
-                                 Data_Manager.get_stiffness_matrix(),
+                                 material ? Data_Manager.get_stiffness_matrix() :
+                                 spzeros(0, 0),
                                  DisplacementSolverCache(nnodes * dof),
                                  length(active_nodes) == nnodes,
                                  convert(Vector{Int64}, Data_Manager.get_bc_free_dof()),
@@ -333,6 +534,8 @@ initiates damage, because the matrix does not follow damage.
 """
 function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrixParams},
                     ctx::SolverContext, clock::StepClock)
+    # thermal only (Implicit Thermal, checked in init_solver)
+    "Material" in run.models || return implicit_thermal_steps!(run, ctx, clock)
     block_nodes = ctx.block_nodes
     bcs = ctx.bcs
     time = clock.time
@@ -374,7 +577,13 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
     # the time of the state
     n_sub = run.params.options.thermal_substeps
     dt_thermal = dt / n_sub
-    if n_sub > 1 && "Thermal" in run.models && clock.idt > 1
+    implicit = run.params.options.implicit_thermal
+    if implicit
+        failed = implicit_thermal_steps!(run, ctx, clock)
+        failed === nothing || return failed
+        active_nodes = find_active_nodes(Data_Manager.get_field("Active"),
+                                         Data_Manager.get_field("Active Nodes"), nodes)
+    elseif n_sub > 1 && "Thermal" in run.models && clock.idt > 1
         for k in 1:(n_sub - 1)
             thermal_substep!(ws, run, ctx, time - (n_sub - k) * dt_thermal,
                              step_time - (n_sub - k) * dt_thermal, dt_thermal)
@@ -383,7 +592,7 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
                                          Data_Manager.get_field("Active Nodes"), nodes)
     end
 
-    compute_parabolic_problems_before_model_evaluation(active_nodes, run)
+    implicit || compute_parabolic_problems_before_model_evaluation(active_nodes, run)
     apply_bc_dirichlet([
                            "Displacements",
                            "Forces",
@@ -400,12 +609,15 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
 
     if "Thermal" in run.models && "Material" in run.models
         # heat flow and activation first: the moduli, ε* and the eigenstrain load of the
-        # mechanics see the new temperature and the nodes printed in this step
-        @timeit "compute_models" compute_stiff_matrix_compatible_models(block_nodes,
-                                                                        dt_thermal, time,
-                                                                        run.models,
-                                                                        synchronise_field;
-                                                                        phase = :parabolic)
+        # mechanics see the new temperature and the nodes printed in this step (the
+        # implicit thermal step did both already)
+        implicit ||
+            @timeit "compute_models" compute_stiff_matrix_compatible_models(block_nodes,
+                                                                            dt_thermal,
+                                                                            time,
+                                                                            run.models,
+                                                                            synchronise_field;
+                                                                            phase = :parabolic)
         moduli_changed = refresh_moduli!(block_nodes)
         # the first step is the state at the initial time: no time for relaxation
         moduli_changed |= prepare_mechanical_step!(block_nodes, clock.idt == 1 ? 0.0 : dt)
@@ -551,7 +763,8 @@ function time_step!(ws::LinearStaticWorkspace, run::SolverRun{LinearStaticMatrix
     active_list = Data_Manager.get_field("Active")
     active_nodes = find_active_nodes(active_list, active_nodes, 1:nnodes)
 
-    compute_parabolic_problems_after_model_evaluation(active_nodes, run, dt_thermal)
+    implicit ||
+        compute_parabolic_problems_after_model_evaluation(active_nodes, run, dt_thermal)
 
     @. velocities = (uNP1 - uN) / dt
     ws.K = K

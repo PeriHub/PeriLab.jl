@@ -217,6 +217,77 @@ function compute_heat_flow_state_correspondence!(nodes::AbstractVector{Int64},
 end
 
 """
+    heat_flow_diagonal!(diag, nodes, p::ThermalFlowParams, thermal, block, time)
+
+Adds the diagonal `∂Q_i/∂T_i` of the heat flow of the `nodes` to `diag` (the Jacobi
+preconditioner of the implicit thermal step): `(K s)ᵀ Λ (K s) + z (W - (K s)·s)` of the own
+flow with `s = Σ_j d_j V_j ξ_j`, `W = Σ_j d_j V_j`, and the part of each bond in the
+flow of its neighbor.
+"""
+function heat_flow_diagonal!(diag::AbstractVector{Float64}, nodes::AbstractVector{Int64},
+                             p::ThermalFlowParams, thermal, block::Int64, time::Float64)
+    nlist = Data_Manager.get_nlist()
+    bond_damage = Data_Manager.get_bond_damage("NP1")
+    if p.type == BondBased
+        weight = Data_Manager.get_field("Thermal Bond Weight")
+        active = Data_Manager.get_field("Active")::Vector{Bool}
+        for iID in nodes
+            active[iID] || continue
+            diag[iID] += sum(weight[iID] .* bond_damage[iID]; init = 0.0)
+        end
+        return nothing
+    end
+    dof = Data_Manager.get_dof()
+    rotation_tensor = Data_Manager.get_element_rotation() ?
+                      Data_Manager.get_field("Rotation Tensor")::Array{Float64,3} : nothing
+    correspondence_diagonal!(diag, nodes, nlist,
+                             SMatrix{dof,dof,Float64}(conductivity_matrix(thermal.base.thermal_conductivity,
+                                                                          dof)),
+                             rotation_tensor, bond_damage,
+                             Data_Manager.get_field("Bond Geometry"),
+                             Data_Manager.get_field("Inverse Shape Tensor"),
+                             Data_Manager.get_field("Shape Tensor"),
+                             Data_Manager.get_field("Volume"),
+                             p.zero_energy_control == "Global",
+                             Data_Manager.get_field("Horizon"),
+                             SVector{dof}(mesh_scaling(dof)))
+    return nothing
+end
+
+function correspondence_diagonal!(diag, nodes, nlist, conductivity::SMatrix{D,D,Float64},
+                                  rotation_tensor, bond_damage,
+                                  undeformed_bond::BondVectorState{Float64,D}, Kinv,
+                                  shape_tensor, volume, zero_energy::Bool, horizon,
+                                  scaling) where {D}
+    @inbounds for iID in nodes
+        neighbors = nlist[iID]
+        bonds = undeformed_bond[iID]
+        damage = bond_damage[iID]
+        s = zero(SVector{D,Float64})
+        W = 0.0
+        for jID in eachindex(neighbors)
+            w = damage[jID] * volume[neighbors[jID]]
+            s += w * bonds[jID]
+            W += w
+        end
+        K = gradient_operator(Kinv, shape_tensor, iID, Val(D))
+        Λ = rotated_conductivity(conductivity, rotation_tensor, iID)
+        z = zero_energy ? zero_energy_stiffness(Λ, K, horizon[iID], scaling) : 0.0
+        g = K * s
+        diag[iID] += dot(g, Λ * g) + z * (W - dot(g, s))
+        for jID in eachindex(neighbors)
+            neighborID = neighbors[jID]
+            d = damage[jID]
+            gj = K * bonds[jID]
+            # ∂(flow of bond j)/∂T_neighbor, the flow enters heat_flow[neighbor] with V_i
+            dflow = d * (d * volume[neighborID] * dot(gj, Λ * gj) +
+                     z * (1 - d * volume[neighborID] * dot(gj, bonds[jID])))
+            diag[neighborID] += dflow * volume[iID]
+        end
+    end
+end
+
+"""
     gradient_operator(Kinv, shape_tensor, iID, Val(D))
 
 K⁻¹ of node `iID`, or the pseudo-inverse K⁺ where K⁻¹ is zero although bonds are intact:
@@ -239,8 +310,11 @@ end
 neighborhood: near-singular shape tensors (thin parts, freshly printed nodes) would make
 it arbitrarily stiff and break the critical time step.
 """
-function zero_energy_stiffness(Λ, K, δ, scaling)
-    return min(sum(Λ .* K), sum(Λ .* full_inverse_shape_tensor(δ, scaling)))
+function zero_energy_stiffness(Λ, K, δ, scaling::SVector{D,Float64}) where {D}
+    # Λ : K⁻¹ of the full neighborhood; its K⁻¹ is diagonal (see full_inverse_shape_tensor)
+    k = D == 3 ? 15 / (4 * pi * δ^5) : 4 / (pi * δ^4)
+    full = k * prod(scaling) * sum(Λ[d, d] * scaling[d]^2 for d in 1:D)
+    return min(sum(Λ .* K), full)
 end
 
 """

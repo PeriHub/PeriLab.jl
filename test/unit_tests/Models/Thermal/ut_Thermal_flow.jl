@@ -81,3 +81,41 @@ end
     Kinv[1, :, :] .= [1.0 0 0; 0 1 0; 0 0 1]
     @test TF.gradient_operator(Kinv, K, 1, Val(3)) == [1.0 0 0; 0 1 0; 0 0 1]
 end
+
+@testset "ut_correspondence_diagonal" begin
+    # the analytic diagonal ∂Q_i/∂T_i (preconditioner of the implicit thermal step) is the
+    # diagonal of the (linear) correspondence heat flow, with and without zero energy control
+    TF = PeriLab.Solver_Manager.Model_Factory.Thermal.Thermal_Flow
+    S = PeriLab.Data_Manager.SVector{2,Float64}
+    coor = [S(x, y) for x in 0:0.5:1.5 for y in 0:0.5:1.0]
+    n = length(coor)
+    nlist = [[j for j in 1:n if j != i && sum(abs2, coor[j] - coor[i]) < 1.1^2]
+             for i in 1:n]
+    damage = [[(i + j) % 5 == 0 ? 0.0 : 1.0 for j in nlist[i]] for i in 1:n]
+    volume = [0.2 + 0.01i for i in 1:n]
+    bonds = [[coor[j] - coor[i] for j in nlist[i]] for i in 1:n]
+    K = zeros(n, 2, 2)
+    Kinv = zeros(n, 2, 2)
+    for i in 1:n
+        Ki = sum(d * volume[j] * b * b' for (j, b, d) in zip(nlist[i], bonds[i], damage[i]))
+        K[i, :, :] .= Ki
+        Kinv[i, :, :] .= inv(Ki)
+    end
+    lambda = [2.0 0.3; 0.3 1.0]
+    nl, bd, bg = bond_field(nlist), bond_field(damage), bond_field(bonds)
+    for zec in (false, true)
+        flow(T) = (q = zeros(n);
+                   TF.compute_heat_flow_state_correspondence!(1:n, 2, nl, lambda, nothing,
+                                                              bd, bg, Kinv, K, T, volume,
+                                                              q; zero_energy = zec,
+                                                              horizon = fill(1.1, n),
+                                                              scaling = S(1, 1));
+                   q)
+        diag = zeros(n)
+        TF.correspondence_diagonal!(diag, 1:n, nl,
+                                    PeriLab.Data_Manager.SMatrix{2,2,Float64}(lambda),
+                                    nothing, bd, bg, Kinv, K, volume, zec, fill(1.1, n),
+                                    S(1, 1))
+        @test diag ≈ [flow(Float64.(1:n .== i))[i] - flow(zeros(n))[i] for i in 1:n]
+    end
+end
