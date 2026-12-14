@@ -8,6 +8,18 @@ SPDX-License-Identifier: BSD-3-Clause
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- The order of the model categories no longer depends on earlier solver steps. Pre-calculations switched on
+  by a thermal step ran before the damage models in a later step: the material used the shape tensor from
+  before the bonds broke, up to NaN force densities
+- `Pre Calculation Models: false` with a correspondence material: the automatically enabled pre-calculations
+  ran after the material
+- Models switched off in a solver step are no longer initialized in it
+- No "exists already with different size" warning for `Active Nodes` and `Update Nodes` in multistep runs
+
 ## [3.1.0] - 2026-12-08
 
 ### Added

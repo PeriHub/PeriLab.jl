@@ -11,7 +11,8 @@ using ...Helpers:
                   check_inf_or_nan, find_active_nodes, invert,
                   determinant, matrix_style, eigvals, get_update_nodes,
                   compute_label, each_call
-using ...InputDeck: PeriLabInput, ContactInput, CalculationOptions, block_by_id
+using ...InputDeck: PeriLabInput, ContactInput, CalculationOptions, block_by_id,
+                    MODEL_ORDER
 using ...ParameterSpec: model_parts
 using ...IO.Rotational_Symmetry: synch! as rotational_synch!
 include("./Pre_calculation/Pre_Calculation_Factory.jl")
@@ -107,6 +108,9 @@ function init_models(input::PeriLabInput,
                 Data_Manager.set_accuracy_order(material.base.accuracy_order)
         end
     end
+    # rebuilt for every step: neither the models nor their order depend on earlier steps
+    sort!(models; by = name -> findfirst(==(name), MODEL_ORDER))
+    empty!(Data_Manager.get_active_models())
     for model_name in models
         add_model(model_name)
     end
@@ -193,7 +197,7 @@ function check_contact(contact::ContactInput, time::Float64, dt::Float64)
 end
 
 # The update pass recomputes the nodes the damage model flags only if the damage model runs
-# before the pre calculations (the model order depends on the solver steps).
+# before the pre calculations (`MODEL_ORDER`; false without a damage model).
 damage_before_pre_calculation(::Tuple{}) = false
 # recursive: a loop over the heterogeneous `model_plan` tuple would box its elements
 function damage_before_pre_calculation(plan::Tuple)
