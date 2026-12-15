@@ -47,6 +47,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # the license server counts host names: one seat for all runners instead of one each
+      - name: Fixed host name
+        run: |
+          echo "127.0.0.1 perilab-ci" | sudo tee -a /etc/hosts
+          sudo hostname perilab-ci
       - name: Setup julia
         uses: julia-actions/setup-julia@v3
         with:

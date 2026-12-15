@@ -774,6 +774,10 @@ end
 @setup_workload begin
     decks = [joinpath(@__DIR__, "precompile", deck)
              for deck in ("small_2d.yaml", "correspondence_3d.yaml")]
+    # precompiled by an MPI rank: its launcher variables (PMI_FD, ...) are inherited, but the
+    # connection belongs to the rank, so MPI.Init would wait for it forever
+    foreach(name -> delete!(ENV, name),
+            filter(startswith(r"PMI|HYDI_|MPI_LOCAL|OMPI_|PRTE_"), collect(keys(ENV))))
     @compile_workload begin
         # models and solvers register in their __init__, which precompilation does not run
         init_submodules(PeriLab)
