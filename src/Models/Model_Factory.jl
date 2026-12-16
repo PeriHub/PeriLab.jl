@@ -545,6 +545,55 @@ function compute_stiff_matrix_compatible_models(block_nodes::Dict{Int64,Vector{I
 end
 
 """
+    thermal_active_nodes(block_nodes)
+
+`block => active nodes` of the blocks with a thermal model: the nodes of
+`compute_heat_flow!` and `heat_flow_diagonal!` (valid until nodes are activated).
+"""
+function thermal_active_nodes(block_nodes::Dict{Int64,Vector{Int64}})
+    active = Data_Manager.get_field("Active")::Vector{Bool}
+    return [block => nodes[active[nodes]]
+            for (block, nodes) in pairs(block_nodes)
+            if has_block_model(block, "Thermal Model")]
+end
+
+"""
+    compute_heat_flow!(thermal_nodes, time, dt)
+
+`Heat Flow` (NP1) of the thermal models alone at the `thermal_nodes` (see
+`thermal_active_nodes`), from `Temperature` (NP1): no thermal expansion, additive or other
+models, and no pre calculation (the shape tensors of the last model evaluation are used).
+Zeroes the heat flow first. One rank only (no ghost synchronization), e.g. the operator of
+the implicit thermal step.
+"""
+function compute_heat_flow!(thermal_nodes::Vector{Pair{Int64,Vector{Int64}}},
+                            time::Float64, dt::Float64)
+    Data_Manager.get_field("Heat Flow", "NP1") .= 0
+    for (block, nodes) in thermal_nodes
+        Thermal.compute_model(nodes, block_model_parameters(block, "Thermal Model"),
+                              block, time, dt,
+                              Thermal.Thermal_Expansion.ThermalExpansionParams)
+    end
+    return nothing
+end
+
+"""
+    heat_flow_diagonal!(diag, thermal_nodes, time)
+
+Adds the diagonal `∂Q_i/∂T_i` of the heat flow of `compute_heat_flow!` (dt = 0) to `diag`.
+"""
+function heat_flow_diagonal!(diag::Vector{Float64},
+                             thermal_nodes::Vector{Pair{Int64,Vector{Int64}}},
+                             time::Float64)
+    for (block, nodes) in thermal_nodes
+        Thermal.heat_flow_diagonal!(diag, nodes,
+                                    block_model_parameters(block, "Thermal Model"), block,
+                                    time)
+    end
+    return nothing
+end
+
+"""
     apply_block_thermal_expansion!(nodes, block, time, dt)
 
 Applies the `Thermal Expansion` part of the thermal model of `block` (if the thermal

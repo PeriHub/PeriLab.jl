@@ -153,6 +153,27 @@ solve. Young's modulus tables (e.g. over `Temperature`) are re-evaluated every s
 stiffness matrix follows. A step that starts damage fails: the run aborts, or the
 [Fallback](#Fallback) solver continues it.
 
+### Implicit Thermal
+
+The explicit thermal steps are only stable below a critical time step that shrinks with the
+square of the node distance; thin layers (e.g. DED with 0.05 mm layers) make it tiny.
+`Implicit Thermal: true` integrates the heat equation with backward Euler instead,
+
+$$\left(\frac{\rho c_v}{\Delta t}\mathbf{I} + \mathbf{A}\right)\Delta\mathbf{T} = -\mathbf{Q}(\mathbf{T}_N)$$
+
+which is stable for any time step (accuracy is first order in $\Delta t$). $\mathbf{Q}$ is the
+heat flow of all models; the thermal models (flow, heat transfer) are affine in the
+temperature, $\mathbf{A}\,\Delta\mathbf{T} = \mathbf{Q}_{th}(\mathbf{T}_N + \Delta\mathbf{T}) -
+\mathbf{Q}_{th}(\mathbf{T}_N)$, the additive activation and heat sources (e.g. Goldak) are
+evaluated once per step. The system is solved matrix-free with conjugate gradients
+(`Linear Solver Tolerance`, `Linear Solver Maximum Iterations`), preconditioned with the
+diagonal $\rho c_v/\Delta t + A_{ii}$ (computed from the thermal flow and heat transfer models;
+BiCGStab if CG fails, e.g. for a model with an unsymmetric flow); every iteration costs about
+one explicit thermal step. The error of backward Euler is first order in $\Delta t$, so a
+`Linear Solver Tolerance` of about 1e-4 is usually sufficient. Dirichlet temperatures are kept fixed, radiation is linearized.
+It works with and without `Material Models` (a thermal-only run needs no material model).
+Restrictions: `Matrix Backend: SparseArrays`, one MPI rank.
+
 For residual stresses and sag of additive prints see
 [Thermal Expansion](../models/thermal.md#Thermal-Expansion); boundary conditions of
 `Type: Elastic` model an elastic bed.

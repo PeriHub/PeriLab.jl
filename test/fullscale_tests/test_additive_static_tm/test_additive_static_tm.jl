@@ -73,6 +73,47 @@ cd("fullscale_tests/" * folder_name) do
             rm("$coarse.e"; force = true)
         end
     end
+    @testset "implicit thermal" begin
+        # thermal only: decay of the sine mode, λ = π² / 39² (diffusivity 1), T_mid at x = 19
+        λ = pi^2 / 39^2
+        function T_mid(file)
+            X, v = frame(file)
+            mid = abs.(X[1, :] .- 19) .< 1e-6
+            return sum(v["Temperature"][mid]) / count(mid)
+        end
+        PeriLab.run("implicit_bar_20.yaml"; silent = true)
+        @test T_mid("implicit_bar_20.e") ≈ 100 * sin(pi * 19 / 39) * exp(-λ * 100) rtol=1e-3
+        # dt = 50, far above the explicit limit (~0.2): stable, backward Euler amplification
+        PeriLab.run("implicit_bar_2.yaml"; silent = true)
+        @test T_mid("implicit_bar_2.e") ≈ 100 * sin(pi * 19 / 39) / (1 + λ * 50)^2 rtol=0.02
+        rm("implicit_bar_20.e"; force = true)
+        rm("implicit_bar_2.e"; force = true)
+        # thermo-mechanics: implicit sub-steps vs. explicit single steps of the same dt
+        PeriLab.run("substeps_fine.yaml"; silent = true)
+        PeriLab.run("substeps_implicit.yaml"; silent = true)
+        ef = ExodusDatabase("substeps_fine.e", "r")
+        ei = ExodusDatabase("substeps_implicit.e", "r")
+        tf, ti = read_times(ef), read_times(ei)
+        compared = 0
+        for (i, t) in enumerate(ti)
+            t > 0 || continue
+            j = findfirst(x -> isapprox(x, t; atol = 1e-9), tf)
+            @test j !== nothing
+            j === nothing && continue
+            # first order in dt = 0.1 (backward vs. forward Euler) on a 100 K step
+            for (name, tol) in (("Temperature", 1.5), ("Displacementsx", 1e-4), ("Displacementsy", 1e-4))
+                @test maximum(abs,
+                              read_values(ei, NodalVariable, i, 1, name) .-
+                              read_values(ef, NodalVariable, j, 1, name)) < tol
+            end
+            compared += 1
+        end
+        @test compared >= 3
+        close(ef)
+        close(ei)
+        rm("substeps_fine.e"; force = true)
+        rm("substeps_implicit.e"; force = true)
+    end
     @testset "bilayer" begin
         PeriLab.run("bilayer.yaml"; silent = true)
         X, v = frame("bilayer.e")
