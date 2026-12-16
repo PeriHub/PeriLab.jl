@@ -861,8 +861,11 @@ function merge_exodus_file(file_name::AbstractString)
     # warns there that the element ids of the bond blocks are not consistent per block.
     # run throws if epu itself fails.
     # merged file and logs go to the working directory, merge_exodus_files moves them
+    path = abspath(file_name)
+    # epu only splits the folder off at '/': with '\\' it looks for C:\dir\C:\dir\file
+    Sys.iswindows() && (path = replace(path, '\\' => '/'))
     Exodus.Exodus_jll.epu_exe() do exe
-        run(pipeline(`$exe -auto $options $(abspath(file_name))`; stdout = "epu.log",
+        run(pipeline(`$exe -auto $options $path`; stdout = "epu.log",
                      stderr = "epu_err.log"))
     end
     rm("epu_err.log"; force = true)

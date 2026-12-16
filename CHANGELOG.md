@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 
 - The Linux and Windows downloads start on any x86-64 CPU; those of 3.1.0 only ran on the CPU type they were
   built on (`Unable to find compatible target in cached code image`)
+- MPI runs on Windows: merging the Exodus files of the ranks no longer fails at the end of the simulation
 
 ## [3.1.0] - 2026-12-16
 
