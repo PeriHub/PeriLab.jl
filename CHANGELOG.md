@@ -13,6 +13,9 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- `Implicit Thermal` option of Linear Static Matrix Based: backward Euler thermal steps
+  (matrix-free CG with the analytic diagonal of the heat flow as preconditioner), stable
+  for any time step; also for thermal-only runs without Material Models
 - Sinumerik NC program import (`.mpf`, `Type: Sinumerik`, licensed module), e.g. 5-axis DED paths
 - Precompile workload: a fresh process (every MPI rank, every API call) starts a run in seconds instead of
   compiling for about a minute; precompiling PeriLab takes longer
@@ -21,11 +24,6 @@ All notable changes to this project will be documented in this file.
 - `Source_Line` mesh column / node field: line of the toolpath program that deposited a node;
   `Layer` and `Source_Line` are written to the Exodus output
 
-### Added
-
-- `Implicit Thermal` option of Linear Static Matrix Based: backward Euler thermal steps
-  (matrix-free CG with the analytic diagonal of the heat flow as preconditioner), stable
-  for any time step; also for thermal-only runs without Material Models
 ### Fixed
 
 - The order of the model categories no longer depends on earlier solver steps. Pre-calculations switched on
