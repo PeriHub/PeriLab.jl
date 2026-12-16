@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Implicit Thermal, thermal only: the sine mode 100 sin(pi x / 39) between two ends at 0
+# decays with exp(-pi^2 / 39^2 t) (thermal diffusivity 1); 2 static steps of dt = 100 / 2
+# (the explicit critical time step is about 0.2).
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: bar_40x3x3.txt
+    Node Sets:
+      all: All
+      left: "x < 0.5"
+      right: "x > 38.5"
+  Models:
+    Thermal Models:
+      Flow:
+        Thermal Model: Thermal Flow
+        Type: Correspondence
+        Zero Energy Control: Global
+        Thermal Conductivity: 1.0
+  Blocks:
+    block_1:
+      Block ID: 1
+      Thermal Model: Flow
+      Density: 1.0
+      Specific Heat Capacity: 1.0
+      Horizon: 3.015
+  Boundary Conditions:
+    T_initial:
+      Variable: Temperature
+      Node Set: all
+      Type: Initial
+      Value: "100 * sin(3.141592653589793 * x / 39)"
+    T_left:
+      Variable: Temperature
+      Node Set: left
+      Type: Dirichlet
+      Value: 0.0
+    T_right:
+      Variable: Temperature
+      Node Set: right
+      Type: Dirichlet
+      Value: 0.0
+  Outputs:
+    out:
+      Output Filename: implicit_bar_2
+      Output File Type: Exodus
+      Number of Output Steps: 1
+      Output Variables:
+        Temperature: true
+  Solver:
+    Material Models: false
+    Thermal Models: true
+    Initial Time: 0.0
+    Final Time: 100.0
+    Number of Steps: 2
+    Linear Static Matrix Based:
+      Implicit Thermal: true

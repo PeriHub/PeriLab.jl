@@ -147,6 +147,23 @@ function compute_part!(part, nodes::AbstractVector{Int64}, thermal::WithBase, bl
 end
 
 """
+    heat_flow_diagonal!(diag, nodes, thermal::WithBase, block, time)
+
+Adds the diagonal `∂Q_i/∂T_i` of the heat flow of the block's thermal model to `diag`: the
+Jacobi preconditioner of the implicit thermal step. Parts without a
+`heat_flow_diagonal!` (e.g. HETVAL) add nothing.
+"""
+function heat_flow_diagonal!(diag::AbstractVector{Float64}, nodes::AbstractVector{Int64},
+                             thermal::WithBase, block::Int64, time::Float64)
+    for part in model_parts(thermal.model)
+        mod = parentmodule(typeof(part))
+        isdefined(mod, :heat_flow_diagonal!) &&
+            getfield(mod, :heat_flow_diagonal!)(diag, nodes, part, thermal, block, time)
+    end
+    return nothing
+end
+
+"""
     init_model(nodes::AbstractVector{Int64}, block::Int64)
 
 Initializes every part of the block's thermal model (`Data_Manager.get_block_models(block).thermal`).

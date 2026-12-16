@@ -183,6 +183,37 @@ function compute_model(nodes::AbstractVector{Int64}, p::HeatTransferParams, ther
     end
 end
 
+"""
+    heat_flow_diagonal!(diag, nodes, p::HeatTransferParams, thermal, block, time)
+
+Adds the coefficient `a_env + a_bed` of the surface nodes to `diag` (the Jacobi
+preconditioner of the implicit thermal step; flow without relaxation, radiation as its
+secant coefficient).
+"""
+function heat_flow_diagonal!(diag::AbstractVector{Float64}, nodes::AbstractVector{Int64},
+                             p::HeatTransferParams, thermal, block::Int64, time::Float64)
+    Tenv = environmental_temperature(p.environmental_temperature, time)
+    kappa_bed = something(p.bed_heat_transfer_coefficient, p.heat_transfer_coefficient)
+    eps_sigma = p.emissivity === nothing ? 0.0 :
+                p.emissivity * p.stefan_boltzmann_constant
+    temperature = Data_Manager.get_field("Temperature", "NP1")::NodeScalarField{Float64}
+    specific_volume = Data_Manager.get_field("Specific Volume")::NodeScalarField{Float64}
+    bed_specific_volume = Data_Manager.get_field("Bed Specific Volume")::NodeScalarField{Float64}
+    surface_nodes = Data_Manager.get_field("Surface_Nodes")::NodeScalarField{Bool}
+    extent = Data_Manager.get_field("Extent")::NodeVectorField{Float64}
+    bed_face = Data_Manager.get_field("Bed Face")::NodeScalarField{Int64}
+    for iID in nodes
+        surface_nodes[iID] || continue
+        T = temperature[iID]
+        diag[iID] += (p.heat_transfer_coefficient +
+                      eps_sigma * (T^2 + Tenv^2) * (T + Tenv)) * specific_volume[iID]
+        bed_specific_volume[iID] > 0 &&
+            (diag[iID] += bed_coefficient(kappa_bed, p.bed_thermal_conductivity, extent,
+                                          bed_face, iID) * bed_specific_volume[iID])
+    end
+    return nothing
+end
+
 function compute_specific_volume!(nodes::AbstractVector{Int64}, freeze::Bool)
     extent::NodeVectorField{Float64} = Data_Manager.get_field("Extent")
     # "Active" is created after the model init if no additive model defines it; all nodes are active then
@@ -244,6 +275,8 @@ function surface_update_nodes!(buffer::AbstractVector{Int64},
                                border::AbstractVector{Bool},
                                active::AbstractVector{Bool},
                                nodes::AbstractVector{Int64}, nlist, nnodes::Int64)
+    # nothing activated and no update pending (e.g. the iterations of an implicit step)
+    active == surface_active && !any(update) && return view(buffer, 1:0)
     ghost_activated = false
     @inbounds for iID in eachindex(active)
         (active[iID] && !surface_active[iID]) || continue

@@ -10,6 +10,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `Implicit Thermal` option of Linear Static Matrix Based: backward Euler thermal steps
+  (matrix-free CG with the analytic diagonal of the heat flow as preconditioner), stable
+  for any time step; also for thermal-only runs without Material Models
 ### Fixed
 
 - The order of the model categories no longer depends on earlier solver steps. Pre-calculations switched on
