@@ -9,6 +9,13 @@ SPDX-License-Identifier: BSD-3-Clause
 All notable changes to this project will be documented in this file.
 
 
+## [3.1.1] - 2026-12-16
+
+### Fixed
+
+- The Linux and Windows downloads start on any x86-64 CPU; those of 3.1.0 only ran on the CPU type they were
+  built on (`Unable to find compatible target in cached code image`)
+
 ## [3.1.0] - 2026-12-16
 
 ### Added

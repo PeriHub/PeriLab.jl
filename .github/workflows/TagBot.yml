@@ -76,6 +76,9 @@ jobs:
     needs: TagBot
     if: github.event_name == 'workflow_dispatch' || github.actor == 'JuliaTagBot'
     runs-on: ${{ matrix.os }} # Use the current OS from the matrix
+    env:
+      # Without this, JuliaC compiles for the runner's own CPU and the download fails to start on others (see Dockerfile)
+      JULIA_CPU_TARGET: "generic"
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest] #, macos-latest]
