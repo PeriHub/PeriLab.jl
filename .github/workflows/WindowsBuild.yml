@@ -30,9 +30,14 @@ jobs:
       - name: Cache
         uses: julia-actions/cache@v3
       - name: Build Executable
+        # inside the source folder, as in the Dockerfile: next to it, the program would clash with the folder's name
+        working-directory: PeriLab
         run: |
-          julia --project -e 'using Pkg; Pkg.add("JuliaC")'
-          julia --project -e 'import JuliaC; JuliaC.main(["--output-exe", "PeriLab_exe", "--bundle", "build", "PeriLab"])'
+          julia -e 'using Pkg; Pkg.add("JuliaC")'
+          julia -e 'import JuliaC; JuliaC.main(["--output-exe", "PeriLab", "--bundle", "../build", "."])'
+      - name: Remove developer files
+        shell: bash
+        run: PeriLab/.github/slim_build.sh build PeriLab.exe
       - name: Upload build
         uses: actions/upload-artifact@v7
         with:
@@ -44,7 +49,7 @@ jobs:
         shell: pwsh
         working-directory: PeriLab/src/precompile
         run: |
-          & "$env:GITHUB_WORKSPACE/build/bin/PeriLab_exe.exe" small_2d.yaml
+          & "$env:GITHUB_WORKSPACE/build/bin/PeriLab.exe" small_2d.yaml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path test_1.e)) { throw "no Exodus output" }
       - name: Run on two cores with the bundled MPI
@@ -54,6 +59,6 @@ jobs:
           Write-Host "Microsoft MPI installed on this machine: $(Test-Path C:/Windows/System32/msmpi.dll)"
           Remove-Item test_1.*
           $mpiexec = (Get-ChildItem "$env:GITHUB_WORKSPACE/build/share/julia/artifacts/*/bin/mpiexec.exe" | Select-Object -First 1).FullName
-          & $mpiexec -n 2 "$env:GITHUB_WORKSPACE/build/bin/PeriLab_exe.exe" small_2d.yaml
+          & $mpiexec -n 2 "$env:GITHUB_WORKSPACE/build/bin/PeriLab.exe" small_2d.yaml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path test_1.e*)) { throw "no Exodus output" }

@@ -123,10 +123,14 @@ jobs:
           sudo swapon /swapfile
           free -h
       - name: Build Executable
+        # inside the source folder, as in the Dockerfile: next to it, the program would clash with the folder's name
+        working-directory: PeriLab
         run: |
-          # Run JuliaC;
-          julia --project -e 'using Pkg; Pkg.add("JuliaC")'
-          julia --project -e 'import JuliaC; JuliaC.main(["--output-exe", "PeriLab_exe", "--bundle", "build", "PeriLab"])'
+          julia -e 'using Pkg; Pkg.add("JuliaC")'
+          julia -e 'import JuliaC; JuliaC.main(["--output-exe", "PeriLab", "--bundle", "../build", "."])'
+      - name: Remove developer files
+        shell: bash
+        run: PeriLab/.github/slim_build.sh build ${{ matrix.os == 'windows-latest' && 'PeriLab.exe' || 'PeriLab' }}
 
       - name: Create Archive (Linux)
         if: matrix.os == 'ubuntu-latest'

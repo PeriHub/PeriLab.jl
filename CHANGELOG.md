@@ -11,11 +11,22 @@ All notable changes to this project will be documented in this file.
 
 ## [3.1.1] - 2026-12-16
 
+### Added
+
+- HTTP API: with `PERILAB_API_TOKEN` set, every request needs it in the `X-PeriLab-Token` header
+
+### Changed
+
+- The program in the Linux and Windows downloads is named `PeriLab` (`PeriLab.exe`), not `PeriLab_exe`
+- Those downloads no longer contain headers, link libraries, docs and debug data: about 300 MB less when unpacked and
+  under 1,000 files instead of more than 10,000
+
 ### Fixed
 
 - The Linux and Windows downloads start on any x86-64 CPU; those of 3.1.0 only ran on the CPU type they were
   built on (`Unable to find compatible target in cached code image`)
 - MPI runs on Windows: merging the Exodus files of the ranks no longer fails at the end of the simulation
+- HTTP API on Windows: health check, and cancelling an MPI job ends all its ranks
 
 ## [3.1.0] - 2026-12-16
 

@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -38,7 +39,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 
 from .jobs import Job, JobManager, JobStatus, _safe_relative_path, parse_summary
@@ -57,14 +58,27 @@ MPI_LAUNCHER = os.environ.get("PERILAB_MPI_LAUNCHER") or (
     shutil.which("mpiexecjl") or shutil.which("mpiexec")
 )
 
+# Decks can contain Julia code, so whoever reaches this API can run code. Set this when others can
+# reach the port - any website open in a browser on the same machine can, even at 127.0.0.1.
+API_TOKEN = os.environ.get("PERILAB_API_TOKEN", "")
+
 manager = JobManager(
     JOBS_DIR, PERILAB_BIN, MAX_CONCURRENT_JOBS, MPI_LAUNCHER, RETENTION_DAYS
 )
+
+
+
+def _require_token(x_perilab_token: str = Header(default="", include_in_schema=False)) -> None:
+    """401 without the PERILAB_API_TOKEN in X-PeriLab-Token; open if none is configured."""
+    if API_TOKEN and not secrets.compare_digest(x_perilab_token.encode(), API_TOKEN.encode()):
+        raise HTTPException(status_code=401, detail="missing or wrong X-PeriLab-Token")
+
 
 app = FastAPI(
     title="PeriLab Simulation API",
     description="HTTP wrapper for running PeriLab peridynamic simulations.",
     version="1.0.0",
+    dependencies=[Depends(_require_token)],
 )
 
 
@@ -149,7 +163,7 @@ def _shm() -> dict:
     try:
         st = os.statvfs("/dev/shm")
         return {"shm_bytes": st.f_blocks * st.f_frsize, "shm_free_bytes": st.f_bavail * st.f_frsize}
-    except OSError:
+    except (OSError, AttributeError):  # no os.statvfs on Windows
         return {"shm_bytes": None, "shm_free_bytes": None}
 
 
@@ -160,7 +174,8 @@ def health():
     license = _license_state() if binary_found else {"modules": [], "error": "binary not found"}
     shm = _shm()
     # Docker's default 64 MB /dev/shm is too small for parallel MPI jobs (SIGBUS)
-    shm_ok = shm["shm_bytes"] is not None and shm["shm_bytes"] >= 1 << 30
+    # (Windows has no /dev/shm, MPI uses other shared memory there)
+    shm_ok = os.name == "nt" or (shm["shm_bytes"] is not None and shm["shm_bytes"] >= 1 << 30)
     return {
         "status": "ok" if binary_found and shm_ok else "degraded",
         "perilab_binary": PERILAB_BIN,
@@ -449,7 +464,7 @@ async def stream_log(job_id: str):
 @app.get("/jobs/{job_id}/files", operation_id="list_files")
 def list_files(job_id: str):
     job = _get_or_404(job_id)
-    return sorted(str(p.relative_to(job.dir)) for p in job.dir.rglob("*") if p.is_file())
+    return sorted(p.relative_to(job.dir).as_posix() for p in job.dir.rglob("*") if p.is_file())
 
 
 @app.get("/jobs/{job_id}/files/{file_path:path}", operation_id="download_file")

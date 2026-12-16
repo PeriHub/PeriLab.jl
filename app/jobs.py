@@ -329,7 +329,10 @@ class JobManager:
         job = self.jobs.get(job_id)
         if not job or not job._process:
             return False
-        job._process.terminate()
+        if os.name == "nt":  # terminate() would end only mpiexec and leave its ranks running
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(job._process.pid)], capture_output=True)
+        else:
+            job._process.terminate()
         try:
             job._process.wait(timeout=5)
         except subprocess.TimeoutExpired:
