@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Windows build of any branch to try out, without a release (TagBot.yml builds the released ones).
+name: Windows test build
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Label of the Windows runner to build on, e.g. a self-hosted one"
+        default: windows-latest
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    env:
+      JULIA_CPU_TARGET: "generic" # as in TagBot.yml: runs on any x86-64 CPU
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          path: "PeriLab"
+      - name: Set up Julia
+        uses: julia-actions/setup-julia@v3
+        with:
+          version: "1.12"
+      - name: Cache
+        uses: julia-actions/cache@v3
+      - name: Build Executable
+        run: |
+          julia --project -e 'using Pkg; Pkg.add("JuliaC")'
+          julia --project -e 'import JuliaC; JuliaC.main(["--output-exe", "PeriLab_exe", "--bundle", "build", "PeriLab"])'
+      - name: Upload build
+        uses: actions/upload-artifact@v7
+        with:
+          name: PeriLab-windows
+          path: build
+          if-no-files-found: error
+          retention-days: 14
+      - name: Run on one core
+        shell: pwsh
+        working-directory: PeriLab/src/precompile
+        run: |
+          & "$env:GITHUB_WORKSPACE/build/bin/PeriLab_exe.exe" small_2d.yaml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path test_1.e)) { throw "no Exodus output" }
+      - name: Run on two cores with the bundled MPI
+        shell: pwsh
+        working-directory: PeriLab/src/precompile
+        run: |
+          Write-Host "Microsoft MPI installed on this machine: $(Test-Path C:/Windows/System32/msmpi.dll)"
+          Remove-Item test_1.*
+          $mpiexec = (Get-ChildItem "$env:GITHUB_WORKSPACE/build/share/julia/artifacts/*/bin/mpiexec.exe" | Select-Object -First 1).FullName
+          & $mpiexec -n 2 "$env:GITHUB_WORKSPACE/build/bin/PeriLab_exe.exe" small_2d.yaml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path test_1.e*)) { throw "no Exodus output" }
