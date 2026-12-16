@@ -133,6 +133,25 @@ compute_model(nodes, p, ctx, block, time, dt)
 You can add as many functions as you want. You can also create files and include them if needed. As long as the interface functions exists, the module can be called.
 
 
+### Precompile workload
+
+Precompiling PeriLab runs two tiny input decks (`src/precompile/`), so that a run starts in
+seconds. Every precompile after a change in `src/` therefore takes over a minute longer. Switch the
+workload off while you develop:
+
+```julia
+using PrecompileTools, PeriLab
+PrecompileTools.Preferences.set_preferences!(PeriLab, "precompile_workload" => false; force = true)
+```
+
+The setting is stored in the git-ignored `LocalPreferences.toml`; delete the entry to switch it
+on again. If one of the decks fails, precompiling fails with its log.
+
+### HTTP API without Docker
+
+`app/dev.sh` starts the HTTP API from your working tree on port 3000. It needs
+[uv](https://docs.astral.sh/uv/) and the PeriLab app (`pkg> app dev .`).
+
 ### Template files
 #### Physical templates
 

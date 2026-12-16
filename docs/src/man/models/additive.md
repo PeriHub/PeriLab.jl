@@ -19,3 +19,5 @@ Within this process the $t_{activate}$ can be user defined. However, to reproduc
 
 
 ![Virtual printing process](../../assets/gcode_concept.png)
+
+How to create the mesh from G-code, KUKA or Sinumerik programs is described in [Toolpath Programs](@ref).

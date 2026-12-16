@@ -36,6 +36,7 @@ Useful options:
 | `--no_strict` | unknown keys in the deck are warnings instead of errors |
 | `--json_schema` | prints the JSON Schema of the input deck (editor completion) |
 | `--version` | version, commit and loaded licensed modules |
+| `--inspect` | prints facts about a toolpath program as JSON without running a simulation, see [Inspect a toolpath](@ref) |
 
 Every run ends its log with `[Summary]` lines: status and first error, commit, ranks, nodes,
 time steps, runtime, number of warnings and the output files. NaN or Inf in an output aborts

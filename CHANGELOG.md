@@ -8,7 +8,18 @@ SPDX-License-Identifier: BSD-3-Clause
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+
+## [3.1.0] - 2026-12-16
+
+### Added
+
+- Sinumerik NC program import (`.mpf`, `Type: Sinumerik`, licensed module), e.g. 5-axis DED paths
+- Precompile workload: a fresh process (every MPI rank, every API call) starts a run in seconds instead of
+  compiling for about a minute; precompiling PeriLab takes longer
+- Toolpath inspection without meshing: `PeriLab --inspect <file> --type Gcode|Kuka|Sinumerik`, API `POST /inspect`
+  (layer heights and count, strand width hint, path length, print time, bounding box, decimated paths)
+- `Source_Line` mesh column / node field: line of the toolpath program that deposited a node;
+  `Layer` and `Source_Line` are written to the Exodus output
 
 ### Fixed
 
@@ -19,18 +30,6 @@ All notable changes to this project will be documented in this file.
   ran after the material
 - Models switched off in a solver step are no longer initialized in it
 - No "exists already with different size" warning for `Active Nodes` and `Update Nodes` in multistep runs
-
-## [3.1.0] - 2026-12-08
-
-### Added
-
-- Toolpath inspection without meshing: `PeriLab --inspect <file> --type Gcode|Kuka`, API `POST /inspect`
-  (layer heights and count, strand width hint, path length, print time, bounding box, decimated paths)
-- `Source_Line` mesh column / node field: line of the toolpath program that deposited a node;
-  `Layer` and `Source_Line` are written to the Exodus output
-
-### Fixed
-
 - KernelAbstractions compat restricted to 0.9; 0.10 compiles CPU kernels via OpenCL/SPIR-V and the
   matrix solver kernels fail there
 

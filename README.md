@@ -119,7 +119,7 @@ More videos on the [PeriHub YouTube channel](https://www.youtube.com/@PeriHub):
 **Physics**
 - 👊 Contact between bodies with several contact conditions
 - 🔥 Thermal models: heat transfer, thermal expansion, HETVAL
-- 🖨️ Additive manufacturing from G-code or KUKA robot programs, including residual stresses and sag with a static thermo-mechanical solver
+- 🖨️ Additive manufacturing from G-code, KUKA robot or Sinumerik NC programs, including residual stresses and sag with a static thermo-mechanical solver
 - 💧 Degradation: corrosion and thermal decomposition
 - 🧲 Multiphysics: combine material, thermal, damage and degradation models in one simulation
 
