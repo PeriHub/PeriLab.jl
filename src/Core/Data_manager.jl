@@ -94,7 +94,6 @@ export get_cancel
 export get_output_frequency
 export get_element_rotation
 export get_horizon_mesh_scaling
-export remove_active_model
 export set_accuracy_order
 export set_bc_free_dof
 export set_block_name_list
@@ -791,18 +790,6 @@ end
 function loc_to_glob(iD::Int64)
     return data["distribution"][iD]
 end
-"""
-	remove_active_model(module_name::Module)
-
-Removes main modules from OrderedDict.
-
-# Arguments
-- `key::String`: Key of the entry.
-"""
-function remove_active_model(key::String)
-    delete!(data["active_models"], key)
-end
-
 """
 	set_accuracy_order(value::Int64)
 

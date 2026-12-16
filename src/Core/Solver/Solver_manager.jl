@@ -80,8 +80,12 @@ function init(input::PeriLabInput, step_id::Int64)
                                                                    default_value = false)
         fem_block = set_fem_block(blocks, block_nodes_with_neighbors, fem_block) # includes the neighbors
     end
-    Data_Manager.create_constant_node_scalar_field("Active Nodes", Int64)
-    Data_Manager.create_constant_node_scalar_field("Update Nodes", Int64)
+    for name in ("Active Nodes", "Update Nodes")
+        # index buffers, resized during the run: back to full size for a later step
+        Data_Manager.has_key(name) &&
+            fill!(resize!(Data_Manager.get_field(name), length(block_ids)), 0)
+        Data_Manager.create_constant_node_scalar_field(name, Int64)
+    end
     # every node counts as changed at the start of a solver step, e.g. after a solver switch
     Data_Manager.create_constant_node_scalar_field("Update", Bool;
                                                    default_value = true) .= true
@@ -148,8 +152,6 @@ function init(input::PeriLabInput, step_id::Int64)
     end
 
     #TODO: sync active with Data_Manager
-
-    remove_models(models)
 
     @debug "Finished Init Solver"
     return block_nodes, bcs, solver_run
@@ -269,23 +271,6 @@ Runs the solver step `run`; returns the updated result files.
 function solver(run::SolverRun, ctx::SolverContext)
     # invokelatest: the solver may come from a module loaded at runtime (licensed modules)
     return Base.invokelatest(Solver_Common.run_solver, run, ctx)
-end
-
-"""
-	remove_models(models::Vector{String})
-
-Sets the active models to false if they are deactivated in the solver. They can be active, because they are defined as model and in the blocks.
-
-# Arguments
-- `models::Vector{String}`: The model categories of the step
-"""
-function remove_models(models::Vector{String})
-    check = replace.(models .* " Model", "_" => " ")
-    for active_model_name in keys(Data_Manager.get_active_models())
-        if !(active_model_name in check)
-            Data_Manager.remove_active_model(active_model_name)
-        end
-    end
 end
 
 end

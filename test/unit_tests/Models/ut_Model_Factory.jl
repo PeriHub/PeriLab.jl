@@ -108,6 +108,30 @@ end
     end
 end
 
+@testset "model order does not depend on earlier steps" begin
+    MF = PeriLab.Solver_Manager.Model_Factory
+    PeriLab.Data_Manager.initialize_data()
+    PeriLab.Data_Manager.set_num_controller(1)
+    PeriLab.Data_Manager.set_dof(2)
+    PeriLab.Data_Manager.set_step(2) # no init_fields, they need a mesh
+    input = typed_input(Dict{String,Any}())
+    MF.read_properties(input, false)
+    nodes = Dict{Int64,Vector{Int64}}()
+    function plan(models)
+        MF.init_models(input, nodes, models, copy(models),
+                       MF.CalculationOptions(false, false, false), (args...) -> nothing)
+        return MF.model_plan(nodes)
+    end
+    plan(["Thermal", "Pre_Calculation"])
+    pull = plan(["Damage", "Pre_Calculation", "Material"])
+    @test [cat.name for cat in pull] ==
+          ["Damage Model", "Pre Calculation Model", "Material Model"]
+    @test MF.damage_before_pre_calculation(pull)
+    # Pre_Calculation switched on by init_models is appended to the models
+    @test [cat.name for cat in plan(["Damage", "Material", "Pre_Calculation"])] ==
+          [cat.name for cat in pull]
+end
+
 @testset "ut_test_timestep" begin
     @test PeriLab.Solver_Manager.Model_Factory.test_timestep(1.0, 2.0) == 1
     @test PeriLab.Solver_Manager.Model_Factory.test_timestep(2.0, 1.1) == 1.1

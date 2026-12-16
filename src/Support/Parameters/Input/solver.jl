@@ -108,14 +108,16 @@ function end_time(s::SolverParams, current_time::Float64)
     @abort "No final time defined"
 end
 
-"Active model categories, in the order the models are evaluated."
+"Model categories in the order the models are evaluated: damage first, its broken bonds
+change the pre calculations, which the thermal and material models use."
+const MODEL_ORDER = ("Additive", "Damage", "Pre_Calculation", "Thermal", "Degradation",
+                     "Material")
+
+"Active model categories, in the order the models are evaluated (`MODEL_ORDER`)."
 function model_options(s::SolverParams)
-    return [name
-            for (name, used) in (("Additive", s.additive_models), ("Damage", s.damage_models),
-                ("Pre_Calculation", s.pre_calculation_models),
-                ("Thermal", s.thermal_models),
-                ("Degradation", s.degradation_models),
-                ("Material", s.material_models)) if used]
+    used = (s.additive_models, s.damage_models, s.pre_calculation_models, s.thermal_models,
+            s.degradation_models, s.material_models)
+    return [name for (name, on) in zip(MODEL_ORDER, used) if on]
 end
 
 "Which stress and strain fields the models compute."
