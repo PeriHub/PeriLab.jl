@@ -112,7 +112,14 @@ function detach_nodes!(inverse_shape_tensor::NodeTensorField{Float64},
                        nodes::AbstractVector{Int64}, block::Int64)
     material = Data_Manager.get_block_models(block).material
     material === nothing && return nothing
-    threshold::Float64 = material.base.detach_damage
+    # function barrier: `material` is untyped here, reading `material.base` directly would
+    # copy the parameter struct in every step
+    return detach_nodes!(inverse_shape_tensor, nodes, material)
+end
+
+function detach_nodes!(inverse_shape_tensor::NodeTensorField{Float64},
+                       nodes::AbstractVector{Int64}, material)
+    threshold = material.base.detach_damage
     (threshold >= 1.0 || !Data_Manager.has_key("DamageNP1")) && return nothing
     damage = Data_Manager.get_damage("NP1")
     for iID in nodes

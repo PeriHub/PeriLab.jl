@@ -203,14 +203,16 @@ function compute_Lagrangian_gradient_weights(nodes::AbstractVector{Int64},
         # M scales with (omega * volume)^n, i.e. with the units and the mesh size; the
         # singularity check runs on M / (tr(M) / n), so only the bond geometry decides
         scale = tr(M) / size(M, 1)
-        if !(scale > 0) || abs(det(M ./ scale)) < 1e-12
+        if !(scale > 0)
             moment_matrix_singular(iID, M, accuracy_order, dof, bond_damage)
             return
         end
         M ./= scale
-        # in place: `invert` is not type stable, rebinding `Minv` made the bond loop
-        # below dispatch dynamically
-        copyto!(Minv, invert(M, "Moment matrix M is singular."))
+        # in place and without allocations (the size of M is only known at run time)
+        if abs(invert_in_place!(Minv, M)) < 1e-12
+            moment_matrix_singular(iID, M, accuracy_order, dof, bond_damage)
+            return
+        end
         Minv ./= scale
 
         @fastmath @inbounds @simd for jID in eachindex(nlist[iID])
@@ -230,6 +232,57 @@ function compute_Lagrangian_gradient_weights(nodes::AbstractVector{Int64},
         end
     end
 end
+"""
+    invert_in_place!(Ainv, A)
+
+Writes the inverse of the square matrix `A` into `Ainv` (Gauss-Jordan elimination with
+partial pivoting) and returns the determinant of `A`; `A` is overwritten. Returns 0 without
+a valid `Ainv` if a pivot is zero. Allocates nothing.
+"""
+function invert_in_place!(Ainv::AbstractMatrix{Float64}, A::AbstractMatrix{Float64})
+    n = size(A, 1)
+    fill!(Ainv, 0.0)
+    @inbounds for i in 1:n
+        Ainv[i, i] = 1.0
+    end
+    determinant = 1.0
+    @inbounds for k in 1:n
+        pivot_row = k
+        largest = abs(A[k, k])
+        for i in (k + 1):n
+            if abs(A[i, k]) > largest
+                largest = abs(A[i, k])
+                pivot_row = i
+            end
+        end
+        if pivot_row != k
+            for j in 1:n
+                A[k, j], A[pivot_row, j] = A[pivot_row, j], A[k, j]
+                Ainv[k, j], Ainv[pivot_row, j] = Ainv[pivot_row, j], Ainv[k, j]
+            end
+            determinant = -determinant
+        end
+        pivot = A[k, k]
+        determinant *= pivot
+        pivot == 0 && return 0.0
+        inverse_pivot = 1 / pivot
+        for j in 1:n
+            A[k, j] *= inverse_pivot
+            Ainv[k, j] *= inverse_pivot
+        end
+        for i in 1:n
+            i == k && continue
+            factor = A[i, k]
+            factor == 0 && continue
+            for j in 1:n
+                A[i, j] -= factor * A[k, j]
+                Ainv[i, j] -= factor * Ainv[k, j]
+            end
+        end
+    end
+    return determinant
+end
+
 function moment_matrix_singular(iID, M, accuracy_order, dof, bond_damage)
     bonds = count(!iszero, bond_damage[iID])
     @abort "Bond associated correspondence: the moment matrix of node $iID is singular. " *
