@@ -125,8 +125,9 @@ end
 function add_reference_forces!(bond_force_i, reference::BondField, stiffness,
                                influence_function,
                                i::Int64)
+    reference_i = reference[i]
     @inbounds for q in eachindex(bond_force_i)
-        bond_force_i[q] += influence_function[q] * (stiffness * reference[i][q])
+        bond_force_i[q] += influence_function[q] * (stiffness * reference_i[q])
     end
     return nothing
 end

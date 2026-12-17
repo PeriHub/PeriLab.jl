@@ -175,24 +175,40 @@ material orientations). Returns the stress integral of the node (`integral_term`
 function bond_stresses!(fields, i::Int64, dimension::Val{D}) where {D}
     integral = zero(SMatrix{D,D,Float64,D * D})
     F_i = node_tensor(fields.weighted_deformation_gradient, i, dimension)
-    @inbounds for (q, j) in enumerate(fields.nlist[i])
+    # the bond arrays of node i once: indexing a VectorOfVectors inside the bond loop is
+    # not hoisted by the compiler
+    neighbors = fields.nlist[i]
+    undeformed_bond = fields.undeformed_bond[i]
+    deformed_bond = fields.deformed_bond[i]
+    bond_length = fields.bond_length[i]
+    bond_damage = fields.bond_damage[i]
+    influence_function = fields.influence_function[i]
+    deformation_gradient = fields.deformation_gradient[i]
+    strain_N = fields.strain_N[i]
+    stress_N = fields.stress_N[i]
+    strain_NP1 = fields.strain_NP1[i]
+    strain_increment = fields.strain_increment[i]
+    stress_NP1 = fields.stress_NP1[i]
+    inverse_weighted_volume = 0.5 / fields.weighted_volume[i]
+    @inbounds for (q, j) in enumerate(neighbors)
         F_j = node_tensor(fields.weighted_deformation_gradient, j, dimension)
-        F = bond_deformation_gradient(F_i, F_j, fields.undeformed_bond[i][q],
-                                      fields.deformed_bond[i][q],
-                                      fields.bond_length[i][q])
-        fields.deformation_gradient[i][q] = F
+        F = bond_deformation_gradient(F_i, F_j, undeformed_bond[q], deformed_bond[q],
+                                      bond_length[q])
+        deformation_gradient[q] = F
         strain = point_strain(F, false)
         rotation = bond_rotation!(fields, i, q, F)
-        strain_increment = to_material_axes(strain - fields.strain_N[i][q], rotation)
-        stress_N = to_material_axes(fields.stress_N[i][q], rotation)
+        increment = to_material_axes(strain - strain_N[q], rotation)
+        stress_old = to_material_axes(stress_N[q], rotation)
         stress = apply_laws(fields.parts, fields.law_fields, BondPoint(i, q),
-                            strain_increment, stress_N, stress_N)
-        fields.strain_NP1[i][q] = strain
-        fields.strain_increment[i][q] = strain_increment
+                            increment, stress_old, stress_old)
+        strain_NP1[q] = strain
+        strain_increment[q] = increment
         stress = to_global_axes(stress, rotation)
-        fields.stress_NP1[i][q] = stress
+        stress_NP1[q] = stress
         # first Piola-Kirchhoff stress: the bond stress comes from the Green-Lagrange strain
-        integral += integral_term(fields, i, q, j, F * stress)
+        factor = fields.volume[j] * influence_function[q] * bond_damage[q] *
+                 (inverse_weighted_volume + 0.5 / fields.weighted_volume[j])
+        integral += integral_term(factor, F * stress, undeformed_bond[q], bond_length[q])
     end
     return integral
 end
@@ -244,12 +260,16 @@ Term of bond `q` (neighbor `j`) in the stress integral of node `i`:
 """
 @inline function integral_term(fields, i::Int64, q::Int64, j::Int64,
                                piola::SMatrix{D,D,Float64}) where {D}
-    damage = fields.bond_damage[i][q]
-    damage == 0 && return zero(piola)
-    bond = fields.undeformed_bond[i][q]
-    bond_length = fields.bond_length[i][q]
-    factor = fields.volume[j] * fields.influence_function[i][q] * damage *
+    factor = fields.volume[j] * fields.influence_function[i][q] * fields.bond_damage[i][q] *
              (0.5 / fields.weighted_volume[i] + 0.5 / fields.weighted_volume[j])
+    return integral_term(factor, piola, fields.undeformed_bond[i][q],
+                         fields.bond_length[i][q])
+end
+
+"`factor · P (I - ξ ξᵀ/L²)`; zero for `factor == 0` (broken bond)."
+@inline function integral_term(factor::Float64, piola::SMatrix{D,D,Float64},
+                               bond::SVector{D,Float64}, bond_length::Float64) where {D}
+    factor == 0 && return zero(piola)
     # P (I - ξ ξᵀ/L²) = P - (P ξ) ξᵀ/L²
     return factor * (piola - (piola * bond) * (bond / (bond_length * bond_length))')
 end
@@ -262,19 +282,26 @@ the Lagrangian gradient weights `w_q`; zero for broken bonds.
 """
 function bond_forces!(fields, i::Int64, integral::SMatrix{D,D,Float64}) where {D}
     bond_force = fields.bond_force[i]
+    bond_damage = fields.bond_damage[i]
+    bond_length = fields.bond_length[i]
+    influence_function = fields.influence_function[i]
+    gradient_weights = fields.gradient_weights[i]
+    deformation_gradient = fields.deformation_gradient[i]
+    stress = fields.stress_NP1[i]
+    undeformed_bond = fields.undeformed_bond[i]
+    inverse_weighted_volume = 1 / fields.weighted_volume[i]
     @inbounds for q in eachindex(bond_force)
-        damage = fields.bond_damage[i][q]
+        damage = bond_damage[q]
         if damage == 0
             bond_force[q] = zero(SVector{D,Float64})
             continue
         end
-        bond_length = fields.bond_length[i][q]
-        factor = damage * fields.influence_function[i][q] /
-                 (fields.weighted_volume[i] * bond_length * bond_length)
+        factor = damage * influence_function[q] * inverse_weighted_volume /
+                 (bond_length[q] * bond_length[q])
         # F σ ξ as two matrix-vector products
-        bond_force[q] = integral * fields.gradient_weights[i][q] +
-                        factor * (fields.deformation_gradient[i][q] *
-                         (fields.stress_NP1[i][q] * fields.undeformed_bond[i][q]))
+        bond_force[q] = integral * gradient_weights[q] +
+                        factor * (deformation_gradient[q] *
+                         (stress[q] * undeformed_bond[q]))
     end
     return nothing
 end

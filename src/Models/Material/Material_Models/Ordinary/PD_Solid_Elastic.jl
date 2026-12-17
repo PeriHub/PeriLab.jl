@@ -164,12 +164,20 @@ function bond_forces!(bond_force_i::AbstractVector, p::PDSolidElasticParams, fie
     dilatation = compute_dilatation(fields, i, weighted_volume)
     fields.dilatation[i] = dilatation
     alpha, gamma, kappa = symmetry_parameters(fields, i)
+    # the bond arrays of point i once (indexing a VectorOfVectors inside the bond loop
+    # is not hoisted and blocks vectorization); s_q as in `scalar_bond_force`
     deformed_bond = fields.deformed_bond[i]
     deformed_length = fields.deformed_bond_length[i]
-    @inbounds for q in eachindex(bond_force_i)
-        force_length = scalar_bond_force(fields, i, q, weighted_volume, dilatation,
-                                         alpha, gamma, kappa)
-        bond_force_i[q] = force_length * deformed_bond[q] / deformed_length[q]
+    bond_length = fields.bond_length[i]
+    influence_function = fields.influence_function[i]
+    bond_damage = fields.bond_damage[i]
+    inverse_weighted_volume = 1 / weighted_volume
+    isotropic = (kappa - alpha * gamma / 3) * dilatation
+    @inbounds @simd for q in eachindex(bond_force_i)
+        force_length = influence_function[q] * bond_damage[q] * inverse_weighted_volume *
+                       (alpha * (deformed_length[q] - bond_length[q]) +
+                        isotropic * bond_length[q])
+        bond_force_i[q] = (force_length / deformed_length[q]) * deformed_bond[q]
     end
     return nothing
 end
@@ -218,22 +226,31 @@ coupling_size(::Type{PDSolidElasticParams}) = 1
 
 "``m_i = Σ_q ω_q d_q L_q² V_(j_q)``"
 function compute_weighted_volume(fields, i::Int64)
+    neighbors = fields.nlist[i]
+    bond_length = fields.bond_length[i]
+    influence_function = fields.influence_function[i]
+    bond_damage = fields.bond_damage[i]
+    volume = fields.volume
     weighted_volume = 0.0
-    @inbounds for (q, j) in enumerate(fields.nlist[i])
-        weighted_volume += bond_weight(fields, i, q) * fields.bond_length[i][q]^2 *
-                           fields.volume[j]
+    @inbounds for q in eachindex(neighbors)
+        weighted_volume += influence_function[q] * bond_damage[q] * bond_length[q]^2 *
+                           volume[neighbors[q]]
     end
     return weighted_volume
 end
 
 "``θ_i = 3/m_i Σ_q ω_q d_q L_q (l_q - L_q) V_(j_q)``"
 function compute_dilatation(fields, i::Int64, weighted_volume::Float64)
+    neighbors = fields.nlist[i]
+    bond_length = fields.bond_length[i]
+    deformed_length = fields.deformed_bond_length[i]
+    influence_function = fields.influence_function[i]
+    bond_damage = fields.bond_damage[i]
+    volume = fields.volume
     weighted_extension = 0.0
-    @inbounds for (q, j) in enumerate(fields.nlist[i])
-        bond_length = fields.bond_length[i][q]
-        weighted_extension += bond_weight(fields, i, q) * bond_length *
-                              (fields.deformed_bond_length[i][q] - bond_length) *
-                              fields.volume[j]
+    @inbounds for q in eachindex(neighbors)
+        weighted_extension += influence_function[q] * bond_damage[q] * bond_length[q] *
+                              (deformed_length[q] - bond_length[q]) * volume[neighbors[q]]
     end
     return 3 * weighted_extension / weighted_volume
 end
