@@ -9,7 +9,7 @@ SPDX-License-Identifier: BSD-3-Clause
 All notable changes to this project will be documented in this file.
 
 
-## [3.1.1] - 2026-12-16
+## [3.1.1] - 2026-12-17
 
 ### Added
 
