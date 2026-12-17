@@ -283,19 +283,19 @@ function compute_weighted_deformation_gradient(nodes::AbstractVector{Int64},
                                                gradient_weight,
                                                displacement,
                                                deformation_gradient)
+    # F[i, m, n] = δ_mn + ∂u_m/∂x_n: displacement component m, gradient weight component n
+    # (the transposed order turned a rigid rotation into a strain of the bond-associated
+    # deformation gradient)
     @inbounds @fastmath for iID in nodes
         @inbounds @fastmath for m in axes(deformation_gradient, 2)
             @inbounds @fastmath for n in axes(deformation_gradient, 3)
-                deformation_gradient[iID, n, m] = 0
+                value = 0.0
                 @views @inbounds @fastmath for (jID, nID) in enumerate(nlist[iID])
-                    deformation_gradient[iID, n,
-                                         m] += (displacement[nID, m] -
-                                                displacement[iID, m]) *
-                                               (gradient_weight[iID][jID][n] *
-                                                volume[nID])
+                    value += (displacement[nID, m] - displacement[iID, m]) *
+                             (gradient_weight[iID][jID][n] * volume[nID])
                 end
+                deformation_gradient[iID, m, n] = value + (m == n ? 1.0 : 0.0)
             end
-            deformation_gradient[iID, m, m] += 1
         end
     end
 end

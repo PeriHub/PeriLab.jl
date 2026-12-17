@@ -750,4 +750,12 @@ end
     @test deformation_gradient[1, :, :] == [1.1 0.1 0.1; 0.1 1.1 0.1; 0.1 0.1 1.1]
     @test deformation_gradient[2, :, :] ==
           [0.95 -0.05 -0.05; -0.05 0.95 -0.05; -0.05 -0.05 0.95]
+
+    # F[m, n] = δ_mn + ∂u_m/∂x_n: a neighbor in x direction that moves in y gives F[2, 1]
+    deformation_gradient = zeros(Float64, 1, 2, 2)
+    PeriLab.Geometry.compute_weighted_deformation_gradient([1], [[2]], [1.0, 1.0],
+                                                           [[[1.0, 0.0]]],
+                                                           [0.0 0.0; 0.0 1.0],
+                                                           deformation_gradient)
+    @test deformation_gradient[1, :, :] == [1.0 0.0; 1.0 1.0]
 end
