@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - HTTP API: with `PERILAB_API_TOKEN` set, every request needs it in the `X-PeriLab-Token` header
+- HTTP API: a request can bring its own license in the `X-License-Key` and `X-Content-Signing-Secret` headers, which
+  PeriLab then uses instead of `LICENSE_KEY` and `CONTENT_SIGNING_SECRET`
 
 ### Changed
 

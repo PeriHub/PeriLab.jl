@@ -59,6 +59,7 @@ class Job:
 
     # not persisted / not serialized
     _process: Optional[subprocess.Popen] = field(default=None, repr=False, compare=False)
+    _env: dict = field(default_factory=dict, repr=False, compare=False)  # license sent with the request
 
     @property
     def progress(self) -> Optional[float]:
@@ -70,8 +71,8 @@ class Job:
     def to_dict(self) -> dict:
         d = {}
         for f in fields(self):
-            if f.name == "_process":
-                continue  # Popen; not serializable (holds a thread lock)
+            if f.name.startswith("_"):
+                continue  # Popen (not serializable, holds a thread lock) and secrets
             d[f.name] = getattr(self, f.name)
         d["dir"] = str(self.dir)
         d["status"] = self.status.value
@@ -187,7 +188,7 @@ class JobManager:
     # ------------------------------------------------------------------ #
     def create_job(self, input_filename: str, files: dict, extra_args: list,
                    num_procs: int = 1, user_id: Optional[str] = None,
-                   num_threads: int = 1) -> Job:
+                   num_threads: int = 1, env: Optional[dict] = None) -> Job:
         max_procs = os.cpu_count() or 1
         if not 1 <= num_procs <= max_procs:
             raise ValueError(f"num_procs must be between 1 and {max_procs}")
@@ -219,7 +220,7 @@ class JobManager:
                        str(main_rel), *extra_args]
 
         job = Job(id=job_id, dir=job_dir, command=command, user_id=user_id,
-                  num_threads=num_threads)
+                  num_threads=num_threads, _env=env or {})
         job.save()
         with self._registry_lock:
             self.jobs[job_id] = job
@@ -258,7 +259,7 @@ class JobManager:
                     proc = subprocess.Popen(
                         job.command,
                         cwd=job.dir,
-                        env={**os.environ, "JULIA_NUM_THREADS": str(job.num_threads)},
+                        env={**os.environ, **job._env, "JULIA_NUM_THREADS": str(job.num_threads)},
                         stdout=console,
                         stderr=subprocess.STDOUT,
                     )

@@ -74,6 +74,18 @@ def _require_token(x_perilab_token: str = Header(default="", include_in_schema=F
         raise HTTPException(status_code=401, detail="missing or wrong X-PeriLab-Token")
 
 
+def _license_env(x_license_key: str = Header(default="", include_in_schema=False),
+                 x_content_signing_secret: str = Header(default="", include_in_schema=False)) -> dict:
+    """Environment for PeriLab processes of this request: the license in its headers (PeriHub sends the one an admin
+    entered there), else empty, i.e. LICENSE_KEY and CONTENT_SIGNING_SECRET of this server apply."""
+    if not x_license_key and not x_content_signing_secret:
+        return {}
+    if not x_license_key or not x_content_signing_secret:
+        raise HTTPException(status_code=400,
+                            detail="X-License-Key and X-Content-Signing-Secret are only valid together")
+    return {"LICENSE_KEY": x_license_key, "CONTENT_SIGNING_SECRET": x_content_signing_secret}
+
+
 app = FastAPI(
     title="PeriLab Simulation API",
     description="HTTP wrapper for running PeriLab peridynamic simulations.",
@@ -121,16 +133,17 @@ def _resolve_within_job(job: Job, rel_path: str) -> Path:
 # --------------------------------------------------------------------------- #
 LICENSE_PROBE_TIMEOUT = 30  # s, PeriLab startup + license check
 LICENSE_RETRY_S = 60  # a failed license check is retried at most this often
-_license = {"modules": [], "error": "license check pending", "checked": float("-inf")}
+_LICENSE_PENDING = {"modules": [], "error": "license check pending", "checked": float("-inf")}
+_licenses: dict[tuple, dict] = {}  # last check per license; () is this server's own
 _license_probe = threading.Lock()  # held while the single probe runs
 
 
-def _probe_license() -> None:
-    """``PeriLab --version`` for the licensed modules; stores the result in ``_license``."""
+def _probe_license(env: dict) -> None:
+    """``PeriLab --version`` for the licensed modules; stores the result in ``_licenses``."""
     modules, error = [], None
     try:
         r = subprocess.run([PERILAB_BIN, "--version"], capture_output=True, text=True,
-                           timeout=LICENSE_PROBE_TIMEOUT)
+                           timeout=LICENSE_PROBE_TIMEOUT, env={**os.environ, **env})
         for item in (r.stdout.strip().splitlines() or [""])[-1].split():
             if item.startswith("licensed_modules="):
                 modules = [m for m in item.partition("=")[2].split(",") if m]
@@ -143,18 +156,19 @@ def _probe_license() -> None:
     except OSError as e:
         error = str(e)
     finally:
-        global _license
-        _license = {"modules": modules, "error": error, "checked": time.monotonic()}
+        for old in [k for k in _licenses if k and k != tuple(env.values())]:
+            del _licenses[old]  # a replaced license
+        _licenses[tuple(env.values())] = {"modules": modules, "error": error, "checked": time.monotonic()}
         _license_probe.release()
 
 
-def _license_state() -> dict:
+def _license_state(env: dict) -> dict:
     """Last license check; never blocks. Starts one background probe if none succeeded and
     the last failure is older than LICENSE_RETRY_S (a success holds for the container)."""
-    state = _license
+    state = _licenses.get(tuple(env.values()), _LICENSE_PENDING)
     if (state["error"] is not None and time.monotonic() - state["checked"] > LICENSE_RETRY_S
             and _license_probe.acquire(blocking=False)):
-        threading.Thread(target=_probe_license, daemon=True).start()
+        threading.Thread(target=_probe_license, args=(env,), daemon=True).start()
     return state
 
 
@@ -168,10 +182,10 @@ def _shm() -> dict:
 
 
 @app.get("/health", operation_id="health")
-def health():
+def health(license_env: dict = Depends(_license_env)):
     """Report service health, the PeriLab commit and the shared memory for MPI."""
     binary_found = Path(PERILAB_BIN).exists()
-    license = _license_state() if binary_found else {"modules": [], "error": "binary not found"}
+    license = _license_state(license_env) if binary_found else {"modules": [], "error": "binary not found"}
     shm = _shm()
     # Docker's default 64 MB /dev/shm is too small for parallel MPI jobs (SIGBUS)
     # (Windows has no /dev/shm, MPI uses other shared memory there)
@@ -245,6 +259,7 @@ async def submit_job(
     user_id: Optional[str] = Form(
         default=None, description="Owner id; jobs are tagged with it for filtering"
     ),
+    license_env: dict = Depends(_license_env),
 ):
     """Submit a new PeriLab simulation job with upload files and CLI args."""
     if not input_file.filename:
@@ -259,7 +274,7 @@ async def submit_job(
 
     try:
         job = manager.create_job(input_file.filename, files, extra_args, num_procs, user_id,
-                                 num_threads)
+                                 num_threads, license_env)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except RuntimeError as e:
@@ -300,6 +315,7 @@ async def validate(
         default=[], description="Any mesh / auxiliary files referenced by the YAML deck"
     ),
     timeout: int = Form(default=600, description="Seconds before the dry run is stopped"),
+    license_env: dict = Depends(_license_env),
 ):
     """Runs ``PeriLab --dry_run`` on the deck (strict validation, model initialization and a
     few steps, runtime and file size estimate) in a scratch folder and returns whether it
@@ -320,7 +336,8 @@ async def validate(
         try:
             result = await asyncio.to_thread(
                 subprocess.run, [PERILAB_BIN, str(deck), "--dry_run", "-s"],
-                cwd=work, capture_output=True, text=True, timeout=timeout)
+                cwd=work, capture_output=True, text=True, timeout=timeout,
+                env={**os.environ, **license_env})
             exit_code = result.returncode
         except subprocess.TimeoutExpired:
             exit_code = None
@@ -354,6 +371,7 @@ async def inspect(
     start_command: Optional[str] = Form(default=None, description="Start Command as in the deck"),
     stop_command: Optional[str] = Form(default=None, description="Stop Command as in the deck"),
     end_command: Optional[str] = Form(default=None, description="End Command as in the deck"),
+    license_env: dict = Depends(_license_env),
 ):
     """Runs ``PeriLab --inspect`` on the program in a scratch folder and returns its JSON:
     layer_heights, layer_count, strand_width_hint, path_length, print_time, max_print_speed
@@ -380,7 +398,8 @@ async def inspect(
                 cmd.append(f"--{key}={value}")
         try:
             result = await asyncio.to_thread(subprocess.run, cmd, cwd=work, capture_output=True,
-                                             text=True, timeout=INSPECT_TIMEOUT)
+                                             text=True, timeout=INSPECT_TIMEOUT,
+                                             env={**os.environ, **license_env})
         except subprocess.TimeoutExpired:
             raise HTTPException(status_code=504,
                                 detail=f"PeriLab --inspect timed out ({INSPECT_TIMEOUT} s)")

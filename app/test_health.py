@@ -35,17 +35,17 @@ from app import main  # noqa: E402
 def test_health_license_failure():
     start = time.monotonic()
     with ThreadPoolExecutor(20) as pool:
-        results = list(pool.map(lambda _: main.health(), range(40)))
+        results = list(pool.map(lambda _: main.health({}), range(40)))
     assert time.monotonic() - start < 1, "health blocked on the license probe"
     assert results[0]["perilab_version"] == main._parse_perilab_version() is not None
     assert results[0]["perilab_commit"] == "abc"
 
     time.sleep(3)  # the probe finishes
-    h = main.health()
+    h = main.health({})
     assert h["licensed_modules"] == []
     assert h["license_error"] == "POST https://lic/api/v1/validate failed with HTTP status 404"
     for _ in range(20):  # failure is cached: no new probe within LICENSE_RETRY_S
-        main.health()
+        main.health({})
     time.sleep(0.5)
     assert len(calls.read_text().splitlines()) == 1
 
