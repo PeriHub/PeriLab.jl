@@ -5,6 +5,7 @@ module Material_Basis
 
 using LinearAlgebra
 using StaticArrays
+using Polyester: @batch
 using ......Helpers: get_MMatrix, determinant, invert, smat, with_dof,
                      mat_mul!, matrix_to_voigt, voigt_to_matrix
 using ......Data_Manager
@@ -464,6 +465,56 @@ function distribute_forces!(force_densities::Matrix{Float64},
                             bond_force::BondVectorState{Float64},
                             volume::NodeScalarField{Float64},
                             bond_damage::BondScalarState{Float64})::Nothing
+    nchunks = min(Threads.nthreads(), cld(length(nodes), DISTRIBUTE_MIN_NODES))
+    if nchunks <= 1
+        distribute_forces_serial!(force_densities, nodes, nlist, bond_force, volume,
+                                  bond_damage)
+        return nothing
+    end
+    # every bond also writes to its neighbor, so the threads cannot share
+    # `force_densities`: each chunk of nodes scatters into its own buffer, the buffers are
+    # summed afterwards (ghost nodes keep their contributions for the MPI synchronization)
+    buffers = force_buffers(size(force_densities, 1), size(force_densities, 2), nchunks)
+    chunk = cld(length(nodes), nchunks)
+    @batch minbatch=1 for c in 1:nchunks
+        buffer = view(buffers, :, :, c)
+        fill!(buffer, 0.0)
+        range = ((c - 1) * chunk + 1):min(c * chunk, length(nodes))
+        distribute_forces_serial!(buffer, view(nodes, range), nlist, bond_force, volume,
+                                  bond_damage)
+    end
+    @batch minbatch=MINBATCH_ROWS for i in axes(force_densities, 1)
+        for m in axes(force_densities, 2)
+            total = 0.0
+            for c in 1:nchunks
+                total += buffers[i, m, c]
+            end
+            force_densities[i, m] += total
+        end
+    end
+    return nothing
+end
+
+# fewer nodes per thread are not worth the buffer and the summation
+const DISTRIBUTE_MIN_NODES = 256
+const MINBATCH_ROWS = 1024
+const FORCE_BUFFERS = Ref(Array{Float64,3}(undef, 0, 0, 0))
+
+# one force buffer per chunk, reused between the time steps (no allocation per step)
+function force_buffers(nnodes::Int64, dof::Int64, nchunks::Int64)::Array{Float64,3}
+    if size(FORCE_BUFFERS[]) != (nnodes, dof, nchunks)
+        FORCE_BUFFERS[] = Array{Float64,3}(undef, nnodes, dof, nchunks)
+    end
+    return FORCE_BUFFERS[]
+end
+
+# AbstractArray signatures: inside `@batch` the arrays arrive as `PtrArray`
+function distribute_forces_serial!(force_densities::AbstractMatrix{Float64},
+                                   nodes::AbstractVector{Int64},
+                                   nlist::AbstractVector,
+                                   bond_force::AbstractVector,
+                                   volume::AbstractVector{Float64},
+                                   bond_damage::AbstractVector)::Nothing
     @inbounds @fastmath for iID in nodes
         # Cache arrays to help type inference
         @views neighbors = nlist[iID]
