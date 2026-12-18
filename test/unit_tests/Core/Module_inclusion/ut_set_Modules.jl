@@ -201,3 +201,23 @@ end
     # connection errors abort with the URL instead of a raw Downloads.RequestError
     @test_throws PeriLab.PeriLabError ML._request("http://localhost:1/api/v1/validate")
 end
+
+# The compiled PeriLab has no environment of its own in LOAD_PATH: a licensed module's `using` of a package PeriLab
+# has loaded must work without one, too.
+@testset "ut_with_own_packages" begin
+    saved = copy(LOAD_PATH)
+    empty!(LOAD_PATH)
+    inside = PeriLab.ModuleLoader # a module inside PeriLab, as the factories are
+    source(name) = "module $name\nusing LinearAlgebra: dot\nusing YAML\nanswer() = dot([1, 2], [3, 4])\nend"
+    try
+        @test_throws LoadError Base.include_string(inside, source("WithoutPackages"),
+                                                   "WithoutPackages.jl")
+        PeriLab.ModuleLoader.with_own_packages(inside) do
+            Base.include_string(inside, source("UsesPackages"), "UsesPackages.jl")
+        end
+        @test Base.invokelatest(() -> inside.UsesPackages.answer()) == 11
+        @test LOAD_PATH == []
+    finally
+        append!(empty!(LOAD_PATH), saved)
+    end
+end

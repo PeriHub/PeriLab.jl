@@ -9,7 +9,14 @@ SPDX-License-Identifier: BSD-3-Clause
 All notable changes to this project will be documented in this file.
 
 
-## [3.1.1] - 2026-12-17
+## [Unreleased]
+
+### Fixed
+
+- Licensed modules can use PeriLab's packages (e.g. `using LinearAlgebra`) in the compiled program: it failed with
+  `readdir(".../stdlib/v1.12")` on PCs whose Julia setup doesn't contain PeriLab; another package now gets a clear
+  message
+
 
 ### Added
 

@@ -84,6 +84,36 @@ export find_module_files, find_registered_modules, create_module_specifics,
        licensed_modules
 
 """
+    with_own_packages(f, target_module)
+
+Runs `f` (the `include` of a licensed module into `target_module`) so that a `using`/`import` in it finds the
+packages PeriLab already has loaded. Julia looks a package name up in the environments of `LOAD_PATH`, and the
+compiled PeriLab has none of its own: without this it would use the PC's Julia setup (`~/.julia/environments`), and
+on a PC without PeriLab there it fails with a `readdir(".../stdlib/v1.12")` error. A licensed module can only use
+packages PeriLab contains; for another one this says which.
+"""
+function with_own_packages(f, target_module::Module)
+    root = Base.PkgId(Base.moduleroot(target_module))
+    deps = Dict(id.name => id.uuid
+                for id in keys(Base.loaded_modules) if id.uuid !== nothing && id != root)
+    dir = mktempdir()
+    open(joinpath(dir, "Project.toml"), "w") do io
+        println(io, "name = \"$(root.name)\"\nuuid = \"$(root.uuid)\"\n[deps]")
+        foreach(((name, uuid),) -> println(io, "$name = \"$uuid\""), sort!(collect(deps)))
+    end
+    pushfirst!(LOAD_PATH, dir)
+    try
+        f()
+    catch error
+        error isa LoadError && error.error isa Base.IOError || rethrow()
+        @abort "The licensed module $(error.file) uses a package that this PeriLab doesn't contain ($(error.error.msg))"
+    finally
+        filter!(!=(dir), LOAD_PATH)
+        rm(dir; recursive = true, force = true)
+    end
+end
+
+"""
 	find_jl_files(directory::AbstractString)
 
 Recursively find Julia files (.jl) in a directory.
@@ -401,7 +431,9 @@ function licensed_modules(target_module::Module,
                 # Using the remote module_name as the "filename" argument
                 # only affects stack traces/error messages -- it is not
                 # read from or written to disk.
-                Base.include_string(target_module, entry.source, entry.module_name)
+                with_own_packages(target_module) do
+                    Base.include_string(target_module, entry.source, entry.module_name)
+                end
                 push!(included, entry.module_name)
             end
             push!(module_list,
@@ -480,7 +512,7 @@ function _licensed_modules_local(target_module::Module,
             end
 
             if file_name ∉ included
-                Base.include(target_module, path)
+                with_own_packages(() -> Base.include(target_module, path), target_module)
                 push!(included, file_name)
             end
 
