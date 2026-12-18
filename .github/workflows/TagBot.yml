@@ -131,6 +131,9 @@ jobs:
       - name: Remove developer files
         shell: bash
         run: PeriLab/.github/slim_build.sh build ${{ matrix.os == 'windows-latest' && 'PeriLab.exe' || 'PeriLab' }}
+      - name: Load a licensed module
+        shell: bash
+        run: PeriLab/.github/check_licensed_module.sh build/bin/${{ matrix.os == 'windows-latest' && 'PeriLab.exe' || 'PeriLab' }} PeriLab
 
       - name: Create Archive (Linux)
         if: matrix.os == 'ubuntu-latest'
