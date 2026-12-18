@@ -766,8 +766,8 @@ function init_submodules(m::Module, seen = Set{Module}())
 end
 
 # Precompile workload: runs `main` on two tiny decks (2D PD Solid Elastic + Critical Energy with
-# Exodus/CSV output, 3D Correspondence Elastic), so that the entry point, the Verlet loop and the
-# common models are in the package image instead of compiled in every process (each MPI rank,
+# Exodus/CSV output, 3D Correspondence Elastic) and inspects a tiny G-code, so that the entry
+# point, the Verlet loop, the common models and --inspect are in the package image instead of compiled in every process (each MPI rank,
 # every API call). Neither deck loads licensed models. Developers switch it off locally with
 #   using PrecompileTools; PrecompileTools.Preferences.set_preferences!(PeriLab, "precompile_workload" => false; force = true)
 # (LocalPreferences.toml, git-ignored).
@@ -790,6 +790,13 @@ end
                       (isempty(logs) ? "no log" : read(last(logs), String)))
             end
         end
+        # the API's POST /inspect starts a process each time: compiled, it took 10 s instead of 0.05 s
+        redirect_stdout(devnull) do
+            main([
+                     "--inspect=$(joinpath(@__DIR__, "precompile", "toolpath.gcode"))",
+                     "--type=Gcode"
+                 ])
+        end == 0 || error("precompile workload toolpath.gcode failed")
         # no simulation state in the package image
         Data_Manager.initialize_data()
     end

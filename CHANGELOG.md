@@ -16,6 +16,8 @@ All notable changes to this project will be documented in this file.
 - Licensed modules can use PeriLab's packages (e.g. `using LinearAlgebra`) in the compiled program: it failed with
   `readdir(".../stdlib/v1.12")` on PCs whose Julia setup doesn't contain PeriLab; another package now gets a clear
   message
+- `--inspect` (the HTTP API's `POST /inspect`) is precompiled: in the compiled program it compiled for about 10 s
+  on every call
 
 
 ### Added
