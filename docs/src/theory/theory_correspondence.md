@@ -83,8 +83,12 @@ The example is a plate of 10 mm × 5 mm (plane stress, $E=3$ GPa, $\nu=0.33$, li
 
 - **CPD**: correspondence without stabilization,
 - **CPD + ZEC**: with the global control of Wan et al. [WanJ2019](@cite),
-- **BA**: bond-associated correspondence (`Bond Associated`, accuracy order 1),
+- **BA1, BA2**: bond-associated correspondence (`Bond Associated`) with `Accuracy Order` 1 and 2,
 - **HPPD4, HPPD8**: [horizon-partition correspondence](https://doi.org/10.1016/j.cma.2025.118340) with 4 and 8 partitions (`Horizon Partitions`, licensed module).
+
+The stiffness matrix comes from the PeriLab model pipeline (pre-calculation, material, force assembly) by central differences of the nodal forces. The eigenproblem $\mathbf{K}\boldsymbol{\varphi}=\lambda\mathbf{M}\boldsymbol{\varphi}$ uses the lumped mass, so that the eigenvalues compare with those of finite elements.
+
+All points have the same volume, so the lumped mass is a multiple of the identity and the modes are those of $\mathbf{K}$ alone. All matrices are symmetric (relative asymmetry below $3\cdot10^{-10}$) and have exactly three zero eigenvalues, the rigid body modes. Zero-energy modes therefore do not show up as zero eigenvalues of the whole plate, but as very soft oscillating modes.
 
 #### Comparison with finite elements
 
@@ -92,51 +96,69 @@ The modes of the free plate are compared with bilinear finite elements (element 
 
 $$\text{MAC}_{ij}=\frac{(\boldsymbol{\varphi}_i^T\boldsymbol{\psi}_j)^2}{(\boldsymbol{\varphi}_i^T\boldsymbol{\varphi}_i)(\boldsymbol{\psi}_j^T\boldsymbol{\psi}_j)}.$$
 
-A method reproduces a mode if both the eigenvalue ratio and the MAC are close to one.
+A method reproduces a mode if its paired eigenvalue lies on the finite element curve and the MAC is close to one. The upper row shows the eigenvalues of the paired modes and of the finite elements, both divided by the lowest elastic finite element eigenvalue $\lambda_{1,\text{FEM}}$.
 
 ![](../assets/zero_energy_modes_mac.png)
 
 Number of the 40 lowest finite element modes with MAC > 0.9:
 
-| ``\delta/\Delta x`` | CPD + ZEC | BA | HPPD4 | HPPD8 |
-|---|---|---|---|---|
-| 2 | 6 | 23 | 22 | 1 |
-| 3 | 2 | 15 | 11 | 12 |
-| 4 | 2 | 9 | 6 | 5 |
+| ``\delta/\Delta x`` | CPD + ZEC | BA1 | BA2 | HPPD4 | HPPD8 |
+|---|---|---|---|---|---|
+| 2 | 6 | 20 | 14 | 22 | 1 |
+| 3 | 2 | 11 | 15 | 11 | 16 |
+| 4 | 2 | 11 | 13 | 6 | 9 |
 
-- The global control removes the soft modes, but it also changes the physical ones. Most of the paired eigenvalues are too large, and the mode shapes differ already for low modes. A sorted list of eigenvalues does not show this.
-- BA reproduces the most mode shapes for each horizon. Its eigenvalues are too small, increasingly so for higher modes.
-- HPPD4 loses the higher modes for $\delta/\Delta x\geq 3$. HPPD8 fails for $\delta/\Delta x=2$, where a partition contains too few bonds.
-- All methods lose mode shapes with a growing horizon.
+- The global control removes the soft modes, but it also changes the physical ones. The paired eigenvalues lie above the finite element curve (the lowest one by 17 to 60 %), and the mode shapes differ already for low modes. A sorted list of eigenvalues does not show this.
+- BA1 and BA2 have no soft oscillating modes and reproduce 11 to 20 mode shapes; accuracy order 1 reproduces more for $\delta/\Delta x=2$, order 2 for $\delta/\Delta x=3$ and 4. Their eigenvalues lie 11 to 23 % below the finite element curve.
+- HPPD4 loses the higher modes for $\delta/\Delta x\geq 3$. HPPD8 fails for $\delta/\Delta x=2$, where a partition contains too few bonds and the result equals CPD; for $\delta/\Delta x=3$ it reproduces the most mode shapes.
+- All methods except BA lose mode shapes with a growing horizon.
 
 !!! info "Limits of the comparison"
-    The grid is coarse, so the higher modes are hardly resolved. Modes with close eigenvalues can mix, which lowers the MAC. The stiffness matrices are symmetrized.
+    The grid is coarse, so the higher modes are hardly resolved. Modes with close eigenvalues can mix, which lowers the MAC.
 
 #### Loads that trigger the modes
 
-The left edge is clamped and the plate is loaded by a body force, by loads distributed over the right edge, by single nodal forces and by an edge load with an edge crack (broken bonds). The oscillation of the displacement is measured on the interior points with the five-point Laplacian $\Delta_h$ (without the factor $1/\Delta x^2$)
+The left edge is clamped and the plate is loaded by a body force, by loads distributed over the right edge, by single nodal forces and by the edge load in $y$ with an edge crack. The crack starts at the lower edge at $x=5.25$ mm, between two point columns, and ends at $y=2.25$ mm; its bonds are removed with a bond filter. The oscillation of the displacement is measured on the interior points with the five-point Laplacian $\Delta_h$ (without the factor $1/\Delta x^2$)
 
 $$r(\mathbf{u})=\frac{\lVert\Delta_h\mathbf{u}\rVert}{8\lVert\mathbf{u}\rVert}.$$
 
-It is one for a checkerboard and close to zero for a smooth field. The reference are bilinear finite elements on the same grid.
+It is one for a checkerboard and close to zero for a smooth field. The reference are bilinear finite elements on the same grid; for the crack, finite elements of size $\Delta x/4$ with split nodes along the crack (without crack both references give the same $r$).
 
 ![](../assets/zero_energy_modes_load_cases.png)
 
 - Without stabilization every load triggers the modes, including smooth ones. The same holds for HPPD8 with $\delta/\Delta x=2$.
-- Of the loads without a crack, the single force inside the plate is the strongest trigger for BA and HPPD4 at each horizon. For HPPD4 and $\delta/\Delta x=4$ the oscillation is about 18 times that of the finite elements, for BA about 4 times and for the global control about 3 times. The loaded point moves out of the smooth field:
+- Of the loads without a crack, the single force inside the plate is the strongest trigger. For $\delta/\Delta x=4$ the oscillation is about 18 times that of the finite elements for HPPD4, about 5 times for BA1 and BA2 and about 3 times for the global control:
 
 ![](../assets/zero_energy_modes_point_load.png)
 
-- The crack raises $r$ for the finite elements as well, because the displacement jumps across it. The stabilized methods stay close to this reference, except HPPD8 with $\delta/\Delta x=2$. In this example the crack does not trigger additional modes.
+- Under smooth loads all stabilized variants stay within about twice the finite element oscillation.
+- The crack raises $r$ for the finite elements as well, because the displacement jumps across it. All stabilized variants stay close to this reference (except HPPD8 with $\delta/\Delta x=2$); BA lies about 1.3 times above it.
+
+#### Zero-energy modes of a single point
+
+Belytschko and coworkers explain hourglass modes by the rank of the element stiffness: a bilinear element with one integration point has 8 degrees of freedom, but rank 3, because the point only sees the three constant strains; after the three rigid body modes two modes without energy remain [Flanagan1981, Belytschko1984](@cite). Correspondence is analogous, the force state of a point depends only on its deformation gradient, which is constant over the family.
+
+The same analysis for a point in the middle of the plate: only this point gets the material, all others a material $10^{-9}$ times as stiff. The resulting matrix $\mathbf{K}^{(i)}$ contains the forces of this one force state. They act on the $n$ points of the family (including the point), so the rank is at most $2n-3$ (balance of forces and moments). The number of zero-energy modes of the point is $(2n-3)-\operatorname{rank}\mathbf{K}^{(i)}$:
+
+| ``\delta/\Delta x`` | ``n`` | CPD | CPD + ZEC | BA1, BA2 | HPPD4 | HPPD8 |
+|---|---|---|---|---|---|---|
+| 2 | 13 | 20 | 0 | 0 | 11 | 20 |
+| 3 | 29 | 52 | 0 | 0 | 43 | 31 |
+| 4 | 49 | 92 | 0 | 0 | 83 | 71 |
+
+- CPD has rank 3 for every horizon, like the element with one integration point: $2n-6$ zero-energy modes per point.
+- The global control and BA have full rank. The control force penalizes every deviation from the affine field; in BA every bond has its own gradient.
+- Horizon partitions have rank 3 per partition. For 8 partitions and $\delta/\Delta x=2$ the partitions are merged and the rank is 3, as for CPD.
+
+Unlike elements, the families of neighboring points overlap, so the zero-energy modes of one point mostly carry energy in the neighboring families. This is why the whole plate has no zero eigenvalues besides the rigid body modes. The more zero-energy modes a single point has, the more soft oscillating modes remain in the spectrum of the plate.
 
 #### Conclusion
 
-None of the methods removes the problem completely. The global control keeps the oscillations small in all cases, but changes the physical modes. BA keeps the mode shapes best, but is too soft. For practical use:
+None of the methods removes the problem completely. The global control keeps the oscillations small in all cases, but changes the physical modes. Bond-associated correspondence keeps the mode shapes best, but is slightly too soft. For practical use:
 
 - Use a stabilization for every correspondence model.
 - Distribute loads and supports over several points instead of a single one.
 - Prefer a small horizon if the dynamic behavior matters; do not combine 8 partitions with $\delta/\Delta x=2$.
-
 
 ## Bond-associated correspondence Peridynamics
 
