@@ -9,16 +9,14 @@ SPDX-License-Identifier: BSD-3-Clause
 All notable changes to this project will be documented in this file.
 
 
-## [Unreleased]
+## [3.1.2] - 2026-12-19
 
 ### Fixed
 
-- Licensed modules can use PeriLab's packages (e.g. `using LinearAlgebra`) in the compiled program: it failed with
-  `readdir(".../stdlib/v1.12")` on PCs whose Julia setup doesn't contain PeriLab; another package now gets a clear
-  message
-- `--inspect` (the HTTP API's `POST /inspect`) is precompiled: in the compiled program it compiled for about 10 s
-  on every call
+- Licensed modules work in the Linux and Windows downloads
+- Toolpath inspection (`--inspect`, API `POST /inspect`) answers in seconds in the Linux and Windows downloads
 
+## [3.1.1] - 2026-12-16
 
 ### Added
 
