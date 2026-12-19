@@ -8,6 +8,11 @@ SPDX-License-Identifier: BSD-3-Clause
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Toolpath inspection and G-code meshing of large programs take seconds instead of minutes
 
 ## [3.1.2] - 2026-12-19
 

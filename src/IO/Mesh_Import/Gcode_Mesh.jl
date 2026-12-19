@@ -207,7 +207,7 @@ function write_mesh(gcode_file, commands_dict,
     myPrinter["pd_mesh"] = pd_mesh
     myPrinter["layers"] = []
     myPrinter["finsihed"] = false
-    myPrinter["layer_points"] = Matrix{Int}(undef, 0, 3)
+    myPrinter["layer_points"] = Vector{Float64}[]
     myPrinter["up_vector"] = [0, 0, 1]
     # record(dataobject, sx, sy, sz, ex, ey, ez) gets the printed segments instead of the mesh
     myPrinter["record"] = record
@@ -353,8 +353,8 @@ function finalize_extrusion!(dataobject, is_extruding::Bool, path_length::Float6
 
     if is_extruding && has_motion
         dataobject["filamentUsage"] += de
-        dataobject["layer_points"] = [dataobject["layer_points"];
-                                      [dataobject["x"] dataobject["y"] dataobject["z"]]]
+        # push!, not vcat: copying all points of the layer per move took minutes for a 40k-line program
+        push!(dataobject["layer_points"], [dataobject["x"], dataobject["y"], dataobject["z"]])
     end
 
     return has_motion
@@ -801,16 +801,16 @@ function new_layer(dataobject, z = -1)
     pd_mesh = dataobject["pd_mesh"]
     pd_mesh["remaining_distance"] = pd_mesh["sampling"] / 2
 
-    if size(dataobject["layer_points"])[1] != 0
-        kdtree = KDTree(transpose(dataobject["layer_points"]))
+    if !isempty(dataobject["layer_points"])
+        kdtree = KDTree(reduce(hcat, dataobject["layer_points"]))
         point = [dataobject["x"], dataobject["y"], dataobject["z"]]
         if z != -1
             point = [dataobject["x"], dataobject["y"], z]
         end
         idx, dist = nn(kdtree, point)
-        point_diff = point - dataobject["layer_points"][idx, :]
+        point_diff = point - dataobject["layer_points"][idx]
         dataobject["up_vector"] = point_diff ./ norm(point_diff)
-        dataobject["layer_points"] = Matrix{Int}(undef, 0, 3)
+        empty!(dataobject["layer_points"])
     end
 end
 function tait_bryant_angles(orientation_vector, up_vector = [0, 0, 1])
