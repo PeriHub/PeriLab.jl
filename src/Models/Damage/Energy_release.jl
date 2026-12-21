@@ -5,16 +5,18 @@
 module Critical_Energy
 
 using StaticArrays
-using LinearAlgebra: mul!, dot
+using LinearAlgebra: mul!, dot, svd, det
 using Polyester: @batch
 
 using ......Data_Manager
+using ......PeriLabExceptions: @abort
 using ......Helpers: MINBATCH,
                      rotate,
                      fastdot,
                      div_in_place!,
                      mul_in_place!,
-                     with_dof
+                     with_dof,
+                     node_tensor
 
 export compute_model
 export init_model
@@ -27,8 +29,29 @@ using ..Damage: with_critical_value, init_inverse_bond_id, COMPRESSION_MODES, tr
     compression::String = opt("Compression"; default = "none", allowed = COMPRESSION_MODES)
     "Out-of-plane thickness of a 2D model, used to convert the energy release rate to a bond energy"
     thickness::Float64 = opt("Thickness"; default = 1.0, min = 0, quantity = :length)
+    "Subtract the rigid rotation of each node (polar decomposition of its deformation gradient) from the bond deformation, so that rotating a stressed body adds no bond energy; needs a deformation gradient (correspondence materials)"
+    remove_rotation::Bool = opt("Remove Rotation"; default = false)
 end
 __init__() = register_damage("Critical Energy", CriticalEnergyParams)
+
+"""
+    polar_rotation(F)
+
+Rotation R of the polar decomposition F = R U. 2D: closed form; 3D: from the SVD. A singular or
+reflected F (e.g. a node without neighbors) gives the identity.
+"""
+function polar_rotation(F::SMatrix{2,2,Float64})
+    a, b = F[1, 1] + F[2, 2], F[2, 1] - F[1, 2]
+    r = hypot(a, b)
+    r > 0 || return one(F)
+    c, s = a / r, b / r
+    return SMatrix{2,2,Float64}(c, s, -s, c)
+end
+function polar_rotation(F::SMatrix{3,3,Float64})
+    (all(isfinite, F) && det(F) > 0) || return one(F)
+    f = svd(F)
+    return SMatrix{3,3,Float64}(f.U * f.Vt)
+end
 
 """
     compute_model(nodes, p, damage, block, time, dt)
@@ -48,7 +71,11 @@ function compute_model(nodes::AbstractVector{Int64}, p::CriticalEnergyParams, da
                        block::Int64, time::Float64, dt::Float64)
     tension = p.compression == "none"
     shear = p.compression == "shear"
-    return with_critical_value(crit_of -> _critical_energy!(nodes, tension, shear, crit_of),
+    if p.remove_rotation && !Data_Manager.has_key("Deformation Gradient")
+        @abort "Critical Energy: Remove Rotation needs the Deformation Gradient (a correspondence material in the block)"
+    end
+    F = p.remove_rotation ? Data_Manager.get_field("Deformation Gradient") : nothing
+    return with_critical_value(crit_of -> _critical_energy!(nodes, tension, shear, crit_of, F),
                                damage.base.critical_value,
                                damage.base.interblock_damage !== nothing, block;
                                bonding_exponent = damage.base.interlayer_bonding ? 2 : 0)
@@ -56,12 +83,17 @@ end
 
 # function barrier: `crit_of` has a concrete closure type here, the dof becomes `D`
 function _critical_energy!(nodes::AbstractVector{Int64}, tension::Bool, shear::Bool,
-                           crit_of::F) where {F}
-    with_dof(D -> _critical_energy!(nodes, tension, shear, crit_of, D))
+                           crit_of::F, deformation_gradient) where {F}
+    with_dof(D -> _critical_energy!(nodes, tension, shear, crit_of, deformation_gradient, D))
 end
 
+# rotation of node iID to remove from its bonds: the identity without a deformation gradient
+node_rotation(::Nothing, iID, ::Val{D}) where {D} = one(SMatrix{D,D,Float64})
+# explicit indices: inside @batch F is a PtrArray, whose view gives wrong SMatrix entries
+node_rotation(F, iID, ::Val{D}) where {D} = polar_rotation(node_tensor(F, iID, Val(D)))
+
 function _critical_energy!(nodes::AbstractVector{Int64}, tension::Bool, shear::Bool,
-                           crit_of::F, ::Val{D}) where {F,D}
+                           crit_of::F, deformation_gradient, ::Val{D}) where {F,D}
     nlist = Data_Manager.get_nlist()::BondScalarState{Int64}
     update_list = Data_Manager.get_field("Update")::NodeScalarField{Bool}
     bond_damage = Data_Manager.get_bond_damage("NP1")::BondScalarState{Float64}
@@ -90,8 +122,10 @@ function _critical_energy!(nodes::AbstractVector{Int64}, tension::Bool, shear::B
         energy = bond_energy[iID]
         damage = bond_damage[iID]
         quad_horizon = quad_horizons[iID]
+        R = node_rotation(deformation_gradient, iID, Val(D))
         @inbounds for jID in eachindex(neighbors)
-            relative_displacement = deformed[jID] - undeformed[jID]
+            # deformation of the bond without the node's rigid rotation (R = I unless Remove Rotation)
+            relative_displacement = deformed[jID] - R * undeformed[jID]
             compressed = deformed_length[jID] < undeformed_length[jID]
             if dot(relative_displacement, relative_displacement) == 0 ||
                (tension && compressed)
