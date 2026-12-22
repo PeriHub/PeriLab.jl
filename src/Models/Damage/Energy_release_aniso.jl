@@ -9,7 +9,7 @@ using StaticArrays
 using ......Data_Manager
 using ......PeriLabExceptions: @abort
 using ......Helpers: node_tensor, with_dof
-using ..Damage: init_inverse_bond_id, COMPRESSION_MODES, transverse
+using ..Damage: init_inverse_bond_id, COMPRESSION_MODES, transverse, node_rotation
 
 export compute_model
 export init_model
@@ -21,6 +21,8 @@ using ......ParameterSpec: @params, register_damage
     compression::String = opt("Compression"; default = "none", allowed = COMPRESSION_MODES)
     "Out-of-plane thickness of a 2D model, used to convert the energy release rate to a bond energy"
     thickness::Float64 = opt("Thickness"; default = 1.0, min = 0, quantity = :length)
+    "Subtract the rigid rotation of each node (polar decomposition of its deformation gradient) from the bond deformation, so that rotating a stressed body adds no bond energy; needs a deformation gradient (correspondence materials)"
+    remove_rotation::Bool = opt("Remove Rotation"; default = false)
 end
 __init__() = register_damage("Critical Energy Anisotropic", CriticalEnergyAnisotropicParams)
 """
@@ -40,9 +42,13 @@ Calculates the elastic energy of each bond and compares it to a critical one. If
 function compute_model(nodes::AbstractVector{Int64}, p::CriticalEnergyAnisotropicParams,
                        damage, block::Int64, time::Float64, dt::Float64)
     aniso = damage.base.anisotropic_damage
+    if p.remove_rotation && !Data_Manager.has_key("Deformation Gradient")
+        @abort "Critical Energy Anisotropic: Remove Rotation needs the Deformation Gradient (a correspondence material in the block)"
+    end
+    F = p.remove_rotation ? Data_Manager.get_field("Deformation Gradient") : nothing
     return _critical_energy_aniso!(nodes, p.compression == "none",
                                    p.compression == "shear",
-                                   criterion_id(aniso.bond_criterion), aniso.exponent)
+                                   criterion_id(aniso.bond_criterion), aniso.exponent, F)
 end
 
 # Bond Criterion as an integer, so that the kernel does not compare strings per bond
@@ -54,14 +60,15 @@ function criterion_id(name::String)
 end
 
 function _critical_energy_aniso!(nodes::AbstractVector{Int64}, tension::Bool, shear::Bool,
-                                 criterion::Int64, exponent::Float64)
+                                 criterion::Int64, exponent::Float64, deformation_gradient)
     # function barrier on the dof: the fields below get concrete types
-    with_dof(D -> _critical_energy_aniso!(nodes, tension, shear, criterion, exponent, D))
+    with_dof(D -> _critical_energy_aniso!(nodes, tension, shear, criterion, exponent,
+                                          deformation_gradient, D))
 end
 
 function _critical_energy_aniso!(nodes::AbstractVector{Int64}, tension::Bool, shear::Bool,
                                  criterion::Int64, exponent::Float64,
-                                 ::Val{D}) where {D}
+                                 deformation_gradient, ::Val{D}) where {D}
     nlist = Data_Manager.get_nlist()::BondScalarState{Int64}
     block_ids = Data_Manager.get_field("Block_Id")::NodeScalarField{Int64}
     update_list = Data_Manager.get_field("Update")::NodeScalarField{Bool}
@@ -96,11 +103,13 @@ function _critical_energy_aniso!(nodes::AbstractVector{Int64}, tension::Bool, sh
         damage = bond_damage[iID]
         failure = axis_failure[iID]
         R = node_tensor(rotation_tensor, iID, Val(D))
+        Q = node_rotation(deformation_gradient, iID, Val(D))
         crit = SVector{D,Float64}(aniso_crit_values[block_ids[iID]]::Vector{Float64})
         # energy criteria compare with G_k * quad horizon, stretch criteria with s_k
         critical = stretch_based ? crit : crit * quad_horizons[iID]
         for jID in eachindex(neighbors)
-            relative_displacement = deformed[jID] - undeformed[jID]
+            # deformation of the bond without the node's rigid rotation (Q = I unless Remove Rotation)
+            relative_displacement = deformed[jID] - Q * undeformed[jID]
             compressed = deformed_length[jID] < undeformed_length[jID]
             if dot(relative_displacement, relative_displacement) == 0 ||
                (tension && compressed)

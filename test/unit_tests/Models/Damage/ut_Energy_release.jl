@@ -40,7 +40,8 @@ end
         @test CE.polar_rotation(R * U2) ≈ R
     end
     c, s = cos(0.3), sin(0.3)
-    R3 = CE.SMatrix{3,3}(c, s, 0, -s, c, 0, 0, 0, 1) * CE.SMatrix{3,3}(1, 0, 0, 0, c, s, 0, -s, c)
+    R3 = CE.SMatrix{3,3}(c, s, 0, -s, c, 0, 0, 0, 1) *
+         CE.SMatrix{3,3}(1, 0, 0, 0, c, s, 0, -s, c)
     U3 = CE.SMatrix{3,3}(1.01, 0.02, 0, 0.02, 0.99, 0, 0, 0, 1.0)
     @test CE.polar_rotation(R3 * U3) ≈ R3
     @test CE.polar_rotation(zero(CE.SMatrix{2,2,Float64})) == one(CE.SMatrix{2,2,Float64})

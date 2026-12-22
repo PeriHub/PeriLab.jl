@@ -115,6 +115,26 @@ end
     @test !DM.has_key("Anisotropic Force Filter")
 end
 
+@testset "anisotropic Remove Rotation" begin
+    DM = PeriLab.Data_Manager
+    # the stretched bond (w = 1 < G_x) is rotated rigidly by 90 degrees
+    function rotated_damage(raw)
+        d = ut_aniso_setup(raw)
+        dbg = DM.get_field("Deformed Bond Geometry", "NP1")
+        dbg[1][1] = DM.SVector(0.0, 1.1)
+        dbg[2][1] = DM.SVector(0.0, -1.1)
+        F = DM.create_constant_node_tensor_field("Deformation Gradient", Float64, 2)
+        for iID in 1:2
+            F[iID, :, :] = [0.0 -1.1; 1.1 0.0]
+        end
+        CEA.compute_model([1, 2], d.model, d, 1, 0.0, 1.0)
+        return DM.get_bond_damage("NP1")[1][1]
+    end
+    # without: the rotation counts as bond deformation, w = 10 breaks both axes
+    @test rotated_damage(ut_aniso("Axis")) == 0.0
+    @test rotated_damage(merge(ut_aniso("Axis"), Dict("Remove Rotation" => true))) == 1.0
+end
+
 @testset "anisotropic Axis Force criterion (dominance rule)" begin
     p = ut_aniso("Axis Force")
     @test ut_aniso_damage(p; bond_angle = 30.0) ≈ 0.75      # w_y = 0.25 < 0.5

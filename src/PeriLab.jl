@@ -69,7 +69,7 @@ using .Solver_Manager
 # generators (not exported; `describe` would clash with DataFrames.describe)
 using .InputDeck: to_json_schema, describe, generate_parameter_docs, parameter_table
 
-PERILAB_VERSION = "3.1.2"
+PERILAB_VERSION = "3.1.3"
 
 export main
 
@@ -83,21 +83,21 @@ This function prints a banner containing details about the PeriLab application, 
 function print_banner(mpi)
     line = []
     push!(line,
-        styled"{bright_blue:PeriLab.                   }{bright_green:d8b} {bright_blue:888               888       }| {bold:Version}: {underline:$PERILAB_VERSION}")
+          styled"{bright_blue:PeriLab.                   }{bright_green:d8b} {bright_blue:888               888       }| {bold:Version}: {underline:$PERILAB_VERSION}")
     push!(line,
-        styled"{bright_blue:888   Y88b                 }{bright_green:Y8P} {bright_blue:888               888       }| {bold:Copyright}:")
+          styled"{bright_blue:888   Y88b                 }{bright_green:Y8P} {bright_blue:888               888       }| {bold:Copyright}:")
     push!(line,
-        styled"{bright_blue:888    888                     888               888       }|  Dr.-Ing. Christian Willberg (https://orcid.org/0000-0003-2433-9183)")
+          styled"{bright_blue:888    888                     888               888       }|  Dr.-Ing. Christian Willberg (https://orcid.org/0000-0003-2433-9183)")
     push!(line,
-        styled"{bright_blue:888   d88P .d88b.  888d888 888 888       8888b.  88888b.   }|  M.Sc. Jan-Timo Hesse (https://orcid.org/0000-0002-3006-1520)")
+          styled"{bright_blue:888   d88P .d88b.  888d888 888 888       8888b.  88888b.   }|  M.Sc. Jan-Timo Hesse (https://orcid.org/0000-0002-3006-1520)")
     push!(line,
-        styled"{bright_blue:8888888P\" d8P  Y8b 888P\"   888 888          \"88b 888 \"88b  }| {bold:Contact}: christian.willberg@h2.de, jan-timo.hesse@dlr.de")
+          styled"{bright_blue:8888888P\" d8P  Y8b 888P\"   888 888          \"88b 888 \"88b  }| {bold:Contact}: christian.willberg@h2.de, jan-timo.hesse@dlr.de")
     push!(line,
-        styled"{bright_blue:888       88888888 888     888 888      .d888888 888  888  }| {bold:GitHub}: https://github.com/PeriHub/PeriLab.jl")
+          styled"{bright_blue:888       88888888 888     888 888      .d888888 888  888  }| {bold:GitHub}: https://github.com/PeriHub/PeriLab.jl")
     push!(line,
-        styled"{bright_blue:888       Y8b.     888     888 888      888  888 888 d88P  }| {bold:DOI}: 10.1016/j.softx.2024.101700")
+          styled"{bright_blue:888       Y8b.     888     888 888      888  888 888 d88P  }| {bold:DOI}: 10.1016/j.softx.2024.101700")
     push!(line,
-        styled"{bright_blue:888        \"Y8888  888     888 88888888 \"Y888888 88888P\"   }| {bold:License}: BSD-3-Clause")
+          styled"{bright_blue:888        \"Y8888  888     888 88888888 \"Y888888 88888P\"   }| {bold:License}: BSD-3-Clause")
 
     num_of_chars = 0
     for l in line
@@ -107,7 +107,7 @@ function print_banner(mpi)
         if num_of_chars == 0 || mpi
             println(l)
         else
-            println(split(l, "|")[1][1:(end-num_of_chars)] * "|" * split(l, "|")[2])
+            println(split(l, "|")[1][1:(end - num_of_chars)] * "|" * split(l, "|")[2])
         end
     end
 end
@@ -210,7 +210,7 @@ end
 Write the JSON Schema of the input deck (`to_json_schema(PeriLabInput)`) to `io`.
 Used by `PeriLab --json_schema` and the API's `GET /schema`.
 """
-function print_json_schema(io::Base.IO=stdout)
+function print_json_schema(io::Base.IO = stdout)
     JSON.json(io, to_json_schema(InputDeck.PeriLabInput))
     println(io)
 end
@@ -223,7 +223,7 @@ see `Gcode_Mesh.inspect_toolpath`. Used by `PeriLab --inspect` and the API's `PO
 """
 function inspect_toolpath(path, type; kwargs...)
     IO.Mesh_Import.inspect_toolpath(path, type;
-        kwargs...)
+                                    kwargs...)
 end
 
 "Writes `inspect_toolpath(path, type; kwargs...)` to `io` as one JSON line."
@@ -303,9 +303,9 @@ function (@main)(ARGS)
     if !isnothing(parsed_args["inspect"])
         try
             print_inspect(stdout, parsed_args["inspect"], parsed_args["type"];
-                start_command=parsed_args["start_command"],
-                stop_command=parsed_args["stop_command"],
-                end_command=parsed_args["end_command"])
+                          start_command = parsed_args["start_command"],
+                          stop_command = parsed_args["stop_command"],
+                          end_command = parsed_args["end_command"])
         catch e
             println(stderr, sprint(showerror, e))
             return 1
@@ -329,13 +329,13 @@ function (@main)(ARGS)
     exit_code = 0
     for filename in parsed_args["filenames"]
         exit_code |= run(filename;
-            output_dir=parsed_args["output_dir"],
-            dry_run=parsed_args["dry_run"],
-            verbose=parsed_args["verbose"],
-            debug=parsed_args["debug"],
-            silent=parsed_args["silent"],
-            reload=parsed_args["reload"],
-            no_strict=parsed_args["no_strict"])
+                         output_dir = parsed_args["output_dir"],
+                         dry_run = parsed_args["dry_run"],
+                         verbose = parsed_args["verbose"],
+                         debug = parsed_args["debug"],
+                         silent = parsed_args["silent"],
+                         reload = parsed_args["reload"],
+                         no_strict = parsed_args["no_strict"])
     end
     # MPI.Finalize()
     return exit_code
@@ -350,7 +350,7 @@ default `examples/<name>`) and a `prepare` script, see the comments in the file.
 """
 function example_manifest()
     file = joinpath(pkgdir(PeriLab), "examples", "examples.yaml")
-    return YAML.load_file(file; dicttype=DataStructures.OrderedDict{String,Any})
+    return YAML.load_file(file; dicttype = DataStructures.OrderedDict{String,Any})
 end
 
 function example_dir(name, entry)
@@ -369,17 +369,17 @@ end
 Copies the example `name` of `example_manifest()` into `dest/name`, without reference results
 and test files, and runs its `prepare` script there (e.g. to write the mesh). Returns the folder.
 """
-function copy_example(name::String, dest::String=joinpath(pwd(), "examples"))
+function copy_example(name::String, dest::String = joinpath(pwd(), "examples"))
     entry = example_manifest()[name]
     target = mkpath(joinpath(dest, name))
     source = example_dir(name, entry)
     for file in readdir(source)
         skip_example_file(file) && continue
-        cp(joinpath(source, file), joinpath(target, file); force=true)
+        cp(joinpath(source, file), joinpath(target, file); force = true)
     end
     if haskey(entry, "prepare")
         Base.run(Cmd(`$(Base.julia_cmd()) --startup-file=no $(entry["prepare"])`;
-            dir=target))
+                     dir = target))
     end
     return target
 end
@@ -410,8 +410,8 @@ function get_examples()
         target = copy_example(name)
         decks = filter(endswith(".yaml"), readdir(target))
         println("Example copied, run it with 'PeriLab ",
-            joinpath(relpath(target), isempty(decks) ? "<deck>.yaml" : first(decks)),
-            "'.")
+                joinpath(relpath(target), isempty(decks) ? "<deck>.yaml" : first(decks)),
+                "'.")
         return target
     end
 end
@@ -451,21 +451,21 @@ the run (e.g. additive printing activating nodes) can take longer.
 function dry_run_estimate(solver_run, solver_context)
     nsteps = solver_run.time.nsteps
     steps(n) = Solver_Manager.solver(Solver_Manager.with_steps(solver_run, n),
-        solver_context)
+                                     solver_context)
     output_frequency = Data_Manager.get_output_frequency()
     frequencies = [o["Output Frequency"] for o in output_frequency]
     sizes_before = [filesize(f["filename"]) for f in solver_context.result_files]
 
     # write every step: warm-up (compilation), then size and time of one output
-    set_frequency(f) = foreach(o -> (o["Output Frequency"]=f; o["Counter"]=0),
-        output_frequency)
+    set_frequency(f) = foreach(o -> (o["Output Frequency"] = f; o["Counter"] = 0),
+                               output_frequency)
     set_frequency(1)
     steps(1)
     sizes = [filesize(f["filename"]) for f in solver_context.result_files]
     measured = 2
     elapsed = @elapsed result_files = steps(measured)
     per_output = ([filesize(f["filename"]) for f in result_files] .- sizes) ./
-        (measured + 1)
+                 (measured + 1)
     step_and_write_time = elapsed / (measured + 1)
 
     # steps without output
@@ -474,8 +474,8 @@ function dry_run_estimate(solver_run, solver_context)
     elapsed = @elapsed @timeit "Solver" steps(timed)
     step_time = elapsed / (timed + 1)
     write_time = max(step_and_write_time - step_time, 0.0)
-    foreach(((o, f),) -> (o["Output Frequency"]=f; o["Counter"]=0),
-        zip(output_frequency, frequencies))
+    foreach(((o, f),) -> (o["Output Frequency"] = f; o["Counter"] = 0),
+            zip(output_frequency, frequencies))
 
     outputs = (nsteps + 1) ./ frequencies
     share = sum(per_output) > 0 ? per_output ./ sum(per_output) :
@@ -483,7 +483,7 @@ function dry_run_estimate(solver_run, solver_context)
     runtime = step_time * (nsteps + 1) + write_time * sum(share .* outputs)
     @info "Estimated runtime: " * string(runtime) * " [s]"
     @info "Estimated filesize: " * string(sum(sizes_before .+ per_output .* outputs)) *
-        " [b]"
+          " [b]"
     return result_files
 end
 
@@ -505,13 +505,13 @@ This function serves as the entry point for the PeriLab application. It calls th
 - `no_strict::Bool=false`: Report unknown input keys as warnings instead of errors.
 """
 function run(filename::String;
-    output_dir::String="",
-    dry_run::Bool=false,
-    verbose::Bool=false,
-    debug::Bool=false,
-    silent::Bool=false,
-    reload::Bool=false,
-    no_strict::Bool=false)
+             output_dir::String = "",
+             dry_run::Bool = false,
+             verbose::Bool = false,
+             debug::Bool = false,
+             silent::Bool = false,
+             reload::Bool = false,
+             no_strict::Bool = false)
     reset_timer!()
     t0 = time()
     exit_code = 0
@@ -548,7 +548,7 @@ function run(filename::String;
             end
 
             qa_vector = Logging_Module.get_current_git_info(joinpath(@__DIR__,
-                ".."), rank)
+                                                                     ".."), rank)
 
             if rank == 0
                 if size > 1
@@ -586,11 +586,11 @@ function run(filename::String;
             Solver_Manager.Model_Factory.Additive.load_licensed_models(raw_deck)
             Solver_Manager.Model_Factory.Thermal.load_licensed_models(raw_deck)
             @timeit "IO.initialize_data" input,
-            steps=IO.initialize_data(filename,
-                filedirectory,
-                comm;
-                no_strict=no_strict,
-                raw_deck=raw_deck)
+                                         steps=IO.initialize_data(filename,
+                                                                  filedirectory,
+                                                                  comm;
+                                                                  no_strict = no_strict,
+                                                                  raw_deck = raw_deck)
             Data_Manager.set_max_step(steps[end])
             for step_id in steps
                 # MPI.Barrier(comm)
@@ -605,9 +605,9 @@ function run(filename::String;
                 @info "Init Solver"
                 @timeit "IO.init orientations" IO.init_orientations(input.sections.blocks)
                 @timeit "Solver_Manager.init" block_nodes,
-                bcs,
-                solver_run=Solver_Manager.init(input,
-                    step_id)
+                                              bcs,
+                                              solver_run=Solver_Manager.init(input,
+                                                                             step_id)
                 if Data_Manager.get_current_time() >= solver_run.time.final_time
                     @info "Step " * string(step_id) * " skipped."
                     continue
@@ -618,52 +618,52 @@ function run(filename::String;
                 end
 
                 IO.show_block_summary(solver_run.models,
-                    input.sections.blocks,
-                    Logging_Module.get_log_file(),
-                    silent,
-                    comm)
+                                      input.sections.blocks,
+                                      Logging_Module.get_log_file(),
+                                      silent,
+                                      comm)
                 IO.show_mpi_summary(Logging_Module.get_log_file(),
-                    silent,
-                    comm)
+                                    silent,
+                                    comm)
                 @debug "Init write results"
                 reuse = solver_run.time.initial_time != 0.0
                 if step_id <= 1
                     @timeit "IO.init_write_results" result_files,
-                    outputs=IO.init_write_results(input,
-                        output_dir,
-                        filedirectory,
-                        PERILAB_VERSION,
-                        qa_vector,
-                        reuse)
+                                                    outputs=IO.init_write_results(input,
+                                                                                  output_dir,
+                                                                                  filedirectory,
+                                                                                  PERILAB_VERSION,
+                                                                                  qa_vector,
+                                                                                  reuse)
                 end
                 IO.set_output_frequency(input,
-                    solver_run.time.nsteps,
-                    step_id, reuse)
+                                        solver_run.time.nsteps,
+                                        step_id, reuse)
                 if verbose
                     fields = Data_Manager.get_all_field_keys()
                     @info "Found " * string(length(fields)) * " Fields"
                     @info sort(fields)
                 end
                 solver_context = Solver_Manager.SolverContext(block_nodes, bcs, outputs,
-                    result_files,
-                    IO.write_results,
-                    silent,
-                    (nsteps, dt,
-                        fallback_dt) -> IO.set_fallback_output_frequency(input,
-                        nsteps,
-                        step_id,
-                        dt,
-                        fallback_dt))
+                                                              result_files,
+                                                              IO.write_results,
+                                                              silent,
+                                                              (nsteps, dt,
+                                                               fallback_dt) -> IO.set_fallback_output_frequency(input,
+                                                                                                                nsteps,
+                                                                                                                step_id,
+                                                                                                                dt,
+                                                                                                                fallback_dt))
                 if dry_run
                     result_files = dry_run_estimate(solver_run, solver_context)
                 else
                     @timeit "Solver_Manager.solver" result_files=Solver_Manager.solver(solver_run,
-                        solver_context)
+                                                                                       solver_context)
                 end
                 if reload
                     @info "Writing checkpoint"
                     @timeit "Data_Manager.write_checkpoint" Data_Manager.write_checkpoint(output_dir,
-                        rank)
+                                                                                          rank)
                 end
             end
 
@@ -689,7 +689,7 @@ function run(filename::String;
             # ponytail: the other ranks may be stuck in a collective, so no merge after an error
             if size > 1 && exit_code != 0
                 write_summary(exit_code, error_message, size, t0, result_files, output_dir,
-                    false)
+                              false)
                 # the abort ends the process at once; buffered error messages would be lost
                 flush(stderr)
                 MPI.Abort(comm, exit_code)
@@ -720,8 +720,8 @@ function run(filename::String;
     @info "PeriLab finished in $(ceil(time() - t0))s"
     # a dry run deletes its results
     write_summary(exit_code, error_message, MPI.Comm_size(MPI.COMM_WORLD), t0,
-        dry_run ? nothing : result_files, output_dir,
-        MPI.Comm_size(MPI.COMM_WORLD) > 1)
+                  dry_run ? nothing : result_files, output_dir,
+                  MPI.Comm_size(MPI.COMM_WORLD) > 1)
     Logging_Module.restore_stderr()
     global_logger(previous_logger)
     isnothing(unexpected) || throw(unexpected)
@@ -735,27 +735,27 @@ The `[Summary]` lines at the end of the log (`Logging_Module.write_summary`); th
 files are the merged Exodus files in `output_dir` if `merged`.
 """
 function write_summary(exit_code, error_message, ranks, t0, result_files, output_dir,
-    merged::Bool)
+                       merged::Bool)
     outputs = String[]
     for f in something(result_files, Dict[])
         push!(outputs,
-            merged && f["type"] == "Exodus" ?
-            joinpath(output_dir, split(basename(f["filename"]), ".")[1] * ".e") :
-            f["filename"])
+              merged && f["type"] == "Exodus" ?
+              joinpath(output_dir, split(basename(f["filename"]), ".")[1] * ".e") :
+              f["filename"])
     end
-    Logging_Module.write_summary(; status=exit_code == 0 ? "completed" : "aborted",
-        error=error_message,
-        commit=Logging_Module.git_commit(joinpath(@__DIR__,
-            "..")),
-        licensed=loaded_licensed_models(), ranks=ranks,
-        runtime=time() - t0, outputs=outputs,
-        nan_detected=Helpers.NAN_DETECTED[])
+    Logging_Module.write_summary(; status = exit_code == 0 ? "completed" : "aborted",
+                                 error = error_message,
+                                 commit = Logging_Module.git_commit(joinpath(@__DIR__,
+                                                                             "..")),
+                                 licensed = loaded_licensed_models(), ranks = ranks,
+                                 runtime = time() - t0, outputs = outputs,
+                                 nan_detected = Helpers.NAN_DETECTED[])
 end
 
 # Calls the `__init__` of every submodule of `m` (registration only, so running it again at
 # load time is harmless).
-function init_submodules(m::Module, seen=Set{Module}())
-    for name in names(m; all=true)
+function init_submodules(m::Module, seen = Set{Module}())
+    for name in names(m; all = true)
         sub = isdefined(m, name) ? getfield(m, name) : nothing
         (sub isa Module && parentmodule(sub) === m && sub !== m && !(sub in seen)) ||
             continue
@@ -777,7 +777,7 @@ end
     # precompiled by an MPI rank: its launcher variables (PMI_FD, ...) are inherited, but the
     # connection belongs to the rank, so MPI.Init would wait for it forever
     foreach(name -> delete!(ENV, name),
-        filter(startswith(r"PMI|HYDI_|MPI_LOCAL|OMPI_|PRTE_"), collect(keys(ENV))))
+            filter(startswith(r"PMI|HYDI_|MPI_LOCAL|OMPI_|PRTE_"), collect(keys(ENV))))
     @compile_workload begin
         # models and solvers register in their __init__, which precompilation does not run
         init_submodules(PeriLab)
@@ -785,17 +785,17 @@ end
             for deck in decks
                 # a failing workload would silently precompile nothing
                 main(["-s", "-o", dir, deck]) == 0 && continue
-                logs = filter(endswith(".log"), readdir(dir; join=true))
+                logs = filter(endswith(".log"), readdir(dir; join = true))
                 error("precompile workload $(basename(deck)) failed:\n" *
-                    (isempty(logs) ? "no log" : read(last(logs), String)))
+                      (isempty(logs) ? "no log" : read(last(logs), String)))
             end
         end
         # the API's POST /inspect starts a process each time: compiled, it took 10 s instead of 0.05 s
         redirect_stdout(devnull) do
             main([
-                "--inspect=$(joinpath(@__DIR__, "precompile", "toolpath.gcode"))",
-                "--type=Gcode"
-            ])
+                     "--inspect=$(joinpath(@__DIR__, "precompile", "toolpath.gcode"))",
+                     "--type=Gcode"
+                 ])
         end == 0 || error("precompile workload toolpath.gcode failed")
         # no simulation state in the package image
         Data_Manager.initialize_data()

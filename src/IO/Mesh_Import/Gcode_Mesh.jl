@@ -354,7 +354,8 @@ function finalize_extrusion!(dataobject, is_extruding::Bool, path_length::Float6
     if is_extruding && has_motion
         dataobject["filamentUsage"] += de
         # push!, not vcat: copying all points of the layer per move took minutes for a 40k-line program
-        push!(dataobject["layer_points"], [dataobject["x"], dataobject["y"], dataobject["z"]])
+        push!(dataobject["layer_points"],
+              [dataobject["x"], dataobject["y"], dataobject["z"]])
     end
 
     return has_motion

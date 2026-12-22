@@ -10,6 +10,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.1.3] - 2026-12-22
+
+### Added
+
+- Critical Energy and Critical Energy Anisotropic: `Remove Rotation` subtracts the rigid rotation of each node
+  (polar decomposition of its deformation gradient) from the bond deformation, so that rotating a stressed body
+  adds no bond energy
+
 ### Fixed
 
 - Toolpath inspection and G-code meshing of large programs take seconds instead of minutes
