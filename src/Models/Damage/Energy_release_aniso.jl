@@ -45,7 +45,9 @@ function compute_model(nodes::AbstractVector{Int64}, p::CriticalEnergyAnisotropi
     if p.remove_rotation && !Data_Manager.has_key("Deformation Gradient")
         @abort "Critical Energy Anisotropic: Remove Rotation needs the Deformation Gradient (a correspondence material in the block)"
     end
-    F = p.remove_rotation ? Data_Manager.get_field("Deformation Gradient") : nothing
+    # typed: a small union, so the call below is split at compile time, not dispatched at runtime
+    F = p.remove_rotation ?
+        Data_Manager.get_field("Deformation Gradient")::NodeTensorField{Float64} : nothing
     return _critical_energy_aniso!(nodes, p.compression == "none",
                                    p.compression == "shear",
                                    criterion_id(aniso.bond_criterion), aniso.exponent, F)

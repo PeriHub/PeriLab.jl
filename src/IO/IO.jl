@@ -1098,12 +1098,20 @@ function check_finite_outputs(nodal_outputs::Dict, time::Float64)
         field = Data_Manager.get_field(out["fieldname"], out["time"])
         column = haskey(out, "dof") ? view(field, :, out["dof"]) :
                  view(field, :, out["i_dof"], out["j_dof"])
-        for i in 1:min(nnodes, length(column))
-            (isnothing(active) || active[i]) && !isfinite(column[i]) || continue
-            NAN_DETECTED[] = true
-            @abort "Output $varname is $(column[i]) at node $(Data_Manager.loc_to_glob(i)) at t = $time s; the results are invalid (often a time step above the stable one: check Fixed dt and Safety Factor)."
-        end
+        # function barrier: the field type is unknown here, the loop is compiled per type
+        i = first_nonfinite(column, active, min(nnodes, length(column)))
+        i == 0 && continue
+        NAN_DETECTED[] = true
+        @abort "Output $varname is $(column[i]) at node $(Data_Manager.loc_to_glob(i)) at t = $time s; the results are invalid (often a time step above the stable one: check Fixed dt and Safety Factor)."
     end
+end
+
+"First of the nodes `1:n` (only active ones, if `active` is given) whose value is not finite; 0 if none."
+function first_nonfinite(column, active, n::Int)
+    for i in 1:n
+        (isnothing(active) || active[i]) && !isfinite(column[i]) && return i
+    end
+    return 0
 end
 
 """

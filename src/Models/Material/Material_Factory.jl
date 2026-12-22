@@ -690,9 +690,8 @@ function init_fields()
     Data_Manager.create_deformed_bond_states(dof)
     # Data_Manager.set_synch("Bond Forces", false, true)
     Data_Manager.set_synch("Force Densities", true, false)
-    Data_Manager.set_synch("Velocity", false, true)
+    # Velocity and Acceleration are only read at a node's own rank: no upload to the ghosts
     Data_Manager.set_synch("Displacements", false, true)
-    Data_Manager.set_synch("Acceleration", false, true)
     Data_Manager.set_synch("Deformed Coordinates", false, true)
 end
 

@@ -31,6 +31,8 @@ using ..Damage: with_critical_value, init_inverse_bond_id, COMPRESSION_MODES, no
     thickness::Float64 = opt("Thickness"; default = 1.0, min = 0, quantity = :length)
     "Subtract the rigid rotation of each node (polar decomposition of its deformation gradient) from the bond deformation, so that rotating a stressed body adds no bond energy; needs a deformation gradient (correspondence materials)"
     remove_rotation::Bool = opt("Remove Rotation"; default = false)
+    "Evaluate only bonds between different blocks, with their Interblock Critical Value; bonds within a block are never evaluated nor broken. Needs Interblock Damage"
+    only_interblock::Bool = opt("Only Interblock Bonds"; default = false)
 end
 __init__() = register_damage("Critical Energy", CriticalEnergyParams)
 
@@ -55,9 +57,23 @@ function compute_model(nodes::AbstractVector{Int64}, p::CriticalEnergyParams, da
     if p.remove_rotation && !Data_Manager.has_key("Deformation Gradient")
         @abort "Critical Energy: Remove Rotation needs the Deformation Gradient (a correspondence material in the block)"
     end
-    F = p.remove_rotation ? Data_Manager.get_field("Deformation Gradient") : nothing
+    # typed: a small union, so the call below is split at compile time, not dispatched at runtime
+    F = p.remove_rotation ?
+        Data_Manager.get_field("Deformation Gradient")::NodeTensorField{Float64} : nothing
+    interblock = p.only_interblock ?
+                 (node = Data_Manager.get_field("Interblock Bond Node")::NodeScalarField{Bool},
+                  block = Data_Manager.get_field("Block_Id")::NodeScalarField{Int64}) :
+                 nothing
+    return critical_energy_barrier!(nodes, tension, shear, F, interblock, damage, block)
+end
+
+# function barrier: `F` and `interblock` (each nothing or fields) are concrete here, so the
+# closure is; built in compute_model it would capture the unions
+function critical_energy_barrier!(nodes::AbstractVector{Int64}, tension::Bool,
+                                  shear::Bool, F::G, interblock::I, damage,
+                                  block::Int64) where {G,I}
     return with_critical_value(crit_of -> _critical_energy!(nodes, tension, shear, crit_of,
-                                                            F),
+                                                            F, interblock),
                                damage.base.critical_value,
                                damage.base.interblock_damage !== nothing, block;
                                bonding_exponent = damage.base.interlayer_bonding ? 2 : 0)
@@ -65,13 +81,22 @@ end
 
 # function barrier: `crit_of` has a concrete closure type here, the dof becomes `D`
 function _critical_energy!(nodes::AbstractVector{Int64}, tension::Bool, shear::Bool,
-                           crit_of::F, deformation_gradient) where {F}
+                           crit_of::F, deformation_gradient, interblock = nothing) where {F}
     with_dof(D -> _critical_energy!(nodes, tension, shear, crit_of, deformation_gradient,
-                                    D))
+                                    interblock, D))
+end
+
+# Only Interblock Bonds: skip nodes without a bond to another block and bonds within a block
+skip_node(::Nothing, iID) = false
+skip_node(interblock, iID) = !interblock.node[iID]
+same_block(::Nothing, iID, neighborID) = false
+function same_block(interblock, iID, neighborID)
+    interblock.block[iID] == interblock.block[neighborID]
 end
 
 function _critical_energy!(nodes::AbstractVector{Int64}, tension::Bool, shear::Bool,
-                           crit_of::F, deformation_gradient, ::Val{D}) where {F,D}
+                           crit_of::F, deformation_gradient, interblock,
+                           ::Val{D}) where {F,D}
     nlist = Data_Manager.get_nlist()::BondScalarState{Int64}
     update_list = Data_Manager.get_field("Update")::NodeScalarField{Bool}
     bond_damage = Data_Manager.get_bond_damage("NP1")::BondScalarState{Float64}
@@ -89,6 +114,7 @@ function _critical_energy!(nodes::AbstractVector{Int64}, tension::Bool, shear::B
     dissipated_energy = Data_Manager.get_field("Dissipated Energy")::NodeScalarField{Float64}
 
     @batch minbatch=MINBATCH for iID in nodes
+        skip_node(interblock, iID) && continue
         # the bond views of the node, built once instead of per bond
         neighbors = nlist[iID]
         deformed = deformed_bond[iID]
@@ -102,6 +128,7 @@ function _critical_energy!(nodes::AbstractVector{Int64}, tension::Bool, shear::B
         quad_horizon = quad_horizons[iID]
         R = node_rotation(deformation_gradient, iID, Val(D))
         @inbounds for jID in eachindex(neighbors)
+            same_block(interblock, iID, neighbors[jID]) && continue
             # deformation of the bond without the node's rigid rotation (R = I unless Remove Rotation)
             relative_displacement = deformed[jID] - R * undeformed[jID]
             compressed = deformed_length[jID] < undeformed_length[jID]
@@ -195,6 +222,17 @@ function init_model(nodes::AbstractVector{Int64}, p::CriticalEnergyParams, damag
                                                                  Float64)
     Data_Manager.create_constant_node_scalar_field("Dissipated Energy", Float64)
     init_inverse_bond_id()
+    if p.only_interblock
+        if damage.base.interblock_damage === nothing
+            @abort "Critical Energy: Only Interblock Bonds needs Interblock Damage (block $block)"
+        end
+        block_ids = Data_Manager.get_field("Block_Id")
+        nlist = Data_Manager.get_nlist()
+        flag = Data_Manager.create_constant_node_scalar_field("Interblock Bond Node", Bool)
+        for iID in nodes
+            flag[iID] = any(j -> block_ids[j] != block_ids[iID], nlist[iID])
+        end
+    end
     for iID in nodes
         quad_horizons[iID] = get_quad_horizon(horizon[iID], dof, thickness,
                                               sum(inv, mesh_scaling))

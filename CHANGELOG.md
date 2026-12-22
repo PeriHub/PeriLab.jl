@@ -10,6 +10,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Critical Energy: `Only Interblock Bonds` evaluates only the bonds between different blocks (with their Interblock
+  Critical Value); bonds within a block are skipped and never break, which saves most of the damage cost when only an
+  interface can fail
+
 ## [3.1.3] - 2026-12-22
 
 ### Added
