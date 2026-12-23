@@ -28,6 +28,29 @@ using PeriLab, Markdown
 Markdown.parse(PeriLab.parameter_table("Critical Energy"))
 ```
 
+### Bond Deformation
+The bond energy is the work of the bond forces along the deformation of the bond, the change of the bond vector. A bond is a line: it can change its length and its direction. A single bond cannot tell whether a change of its direction is a rigid rotation (its whole neighborhood turns with it, no strain) or shear (it turns relative to its neighbors). `Bond Deformation` selects what counts (Critical Energy and Critical Energy Anisotropic):
+
+| Value | Bond deformation | Use |
+|---|---|---|
+| `full` (default) | deformed minus undeformed bond | small rotations; models without a deformation gradient |
+| `no rotation` | the rigid rotation of the node's neighborhood removed: deformed bond minus the rotated undeformed bond | large rotations of loaded parts, e.g. bending arms of DCB or ENF specimens |
+
+With `full`, a loaded part that rotates gains bond energy without any further strain, because its bond forces rotate with it and the rotation counts as bond deformation. Bonds of bending structures then break too early. `no rotation` takes the rotation from the polar decomposition of the node's deformation gradient, the rotation that all its bonds share; changes of direction relative to the neighbors (shear, e.g. the sliding of a mode II crack) still count.
+
+`no rotation` needs a deformation gradient, i.e. a correspondence material in the block; the run stops otherwise. Keep `full` for small rotations (the result is nearly the same and the rotation costs time, in 3D a singular value decomposition per node and step) and for critical values that were calibrated with it. Near a crack tip, where many bonds of a node are broken, its deformation gradient and so the removed rotation are less accurate; a singular deformation gradient removes no rotation.
+
+```yaml
+Damage Models:
+  Interface:
+    Damage Model: Critical Energy
+    Critical Value: 100.0
+    Bond Deformation: no rotation
+```
+
+### Only Interblock Bonds
+With `Only Interblock Bonds: true`, Critical Energy evaluates only the bonds between different blocks, with their `Interblock Critical Value` (see [Interblock Damage](#Interblock-Damage), which it needs). Bonds within a block are skipped and never break, and nodes without a bond to another block are skipped entirely. For a delamination along a block interface, this saves most of the damage cost. A high `Critical Value` within the blocks does the same only as long as no bond reaches it; check that before switching, the results differ once such a bond would break.
+
 ## Critical Energy Anisotropic
 Like Critical Energy, but with different critical values along the material axes, given in the `Anisotropic Damage` section. The material axes follow the node orientations (`Angles` in the mesh file).
 

@@ -22,6 +22,10 @@ with the relative displacement vector as:
 
 $$\boldsymbol{\eta}=\mathbf{\underline{u}}[x',t]-\mathbf{\underline{u}}[x,t]$$
 
+i.e. the deformed minus the undeformed bond, $\boldsymbol{\eta}=\mathbf{Y}-\mathbf{X}$. Under a rigid rotation $\mathbf{R}$ of a loaded neighborhood, $\boldsymbol{\eta}=(\mathbf{R}-\mathbf{I})\mathbf{X}\neq\mathbf{0}$ while the bond forces rotate with it, so the rotation adds bond energy. With `Bond Deformation: no rotation`, the rotation of the polar decomposition $\mathbf{F}=\mathbf{R}\mathbf{U}$ of the node's deformation gradient is removed:
+
+$$\boldsymbol{\eta}=\mathbf{Y}-\mathbf{R}\mathbf{X}$$
+
 If the bond energy is greater than or equal to the critical energy value, then the bond is considered to be broken:
 
 $$w_{crit} \leq w_{bond}$$

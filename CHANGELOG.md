@@ -20,9 +20,9 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Critical Energy and Critical Energy Anisotropic: `Remove Rotation` subtracts the rigid rotation of each node
-  (polar decomposition of its deformation gradient) from the bond deformation, so that rotating a stressed body
-  adds no bond energy
+- Critical Energy and Critical Energy Anisotropic: `Bond Deformation: no rotation` subtracts the rigid rotation of
+  each node (polar decomposition of its deformation gradient) from the bond deformation, so that rotating a stressed
+  body adds no bond energy (default `full`: unchanged)
 
 ### Fixed
 

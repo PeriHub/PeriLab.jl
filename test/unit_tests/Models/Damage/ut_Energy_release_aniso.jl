@@ -115,7 +115,7 @@ end
     @test !DM.has_key("Anisotropic Force Filter")
 end
 
-@testset "anisotropic Remove Rotation" begin
+@testset "anisotropic Bond Deformation: no rotation" begin
     DM = PeriLab.Data_Manager
     # the stretched bond (w = 1 < G_x) is rotated rigidly by 90 degrees
     function rotated_damage(raw)
@@ -132,7 +132,8 @@ end
     end
     # without: the rotation counts as bond deformation, w = 10 breaks both axes
     @test rotated_damage(ut_aniso("Axis")) == 0.0
-    @test rotated_damage(merge(ut_aniso("Axis"), Dict("Remove Rotation" => true))) == 1.0
+    @test rotated_damage(merge(ut_aniso("Axis"), Dict("Bond Deformation" => "no rotation"))) ==
+          1.0
 end
 
 @testset "anisotropic Axis Force criterion (dominance rule)" begin

@@ -198,6 +198,9 @@ end
 "Values of the `Compression` option: how a shortened bond counts (full, skipped, only its transverse part)."
 const COMPRESSION_MODES = ["full", "none", "shear"]
 
+"Values of the `Bond Deformation` option: the bond deformation that does work, all of it (full) or without the rigid rotation of the node's neighborhood (no rotation)."
+const BOND_DEFORMATION_MODES = ["full", "no rotation"]
+
 "Part of `v` normal to the unit vector `n`."
 transverse(v, n) = v - dot(v, n) * n
 

@@ -22,15 +22,17 @@ export init_model
 export fields_for_local_synchronization
 
 using ......ParameterSpec: @params, register_damage
-using ..Damage: with_critical_value, init_inverse_bond_id, COMPRESSION_MODES, node_rotation,
+using ..Damage: with_critical_value, init_inverse_bond_id, COMPRESSION_MODES,
+                BOND_DEFORMATION_MODES, node_rotation,
                 polar_rotation, transverse
 @params "Breaks a bond once its energy exceeds the critical energy release rate" struct CriticalEnergyParams
     "How a shortened bond counts: full (as a stretched one), none (skipped) or shear (only the part of its deformation transverse to the bond)"
     compression::String = opt("Compression"; default = "none", allowed = COMPRESSION_MODES)
     "Out-of-plane thickness of a 2D model, used to convert the energy release rate to a bond energy"
     thickness::Float64 = opt("Thickness"; default = 1.0, min = 0, quantity = :length)
-    "Subtract the rigid rotation of each node (polar decomposition of its deformation gradient) from the bond deformation, so that rotating a stressed body adds no bond energy; needs a deformation gradient (correspondence materials)"
-    remove_rotation::Bool = opt("Remove Rotation"; default = false)
+    "Bond deformation that enters the bond energy: full (deformed minus undeformed bond) or no rotation (without the rigid rotation of the node's neighborhood, the polar decomposition of its deformation gradient, so that rotating a stressed body adds no bond energy; needs a deformation gradient, i.e. a correspondence material)"
+    bond_deformation::String = opt("Bond Deformation"; default = "full",
+                                   allowed = BOND_DEFORMATION_MODES)
     "Evaluate only bonds between different blocks, with their Interblock Critical Value; bonds within a block are never evaluated nor broken. Needs Interblock Damage"
     only_interblock::Bool = opt("Only Interblock Bonds"; default = false)
 end
@@ -54,11 +56,12 @@ function compute_model(nodes::AbstractVector{Int64}, p::CriticalEnergyParams, da
                        block::Int64, time::Float64, dt::Float64)
     tension = p.compression == "none"
     shear = p.compression == "shear"
-    if p.remove_rotation && !Data_Manager.has_key("Deformation Gradient")
-        @abort "Critical Energy: Remove Rotation needs the Deformation Gradient (a correspondence material in the block)"
+    no_rotation = p.bond_deformation == "no rotation"
+    if no_rotation && !Data_Manager.has_key("Deformation Gradient")
+        @abort "Critical Energy: Bond Deformation: no rotation needs the Deformation Gradient (a correspondence material in the block)"
     end
     # typed: a small union, so the call below is split at compile time, not dispatched at runtime
-    F = p.remove_rotation ?
+    F = no_rotation ?
         Data_Manager.get_field("Deformation Gradient")::NodeTensorField{Float64} : nothing
     interblock = p.only_interblock ?
                  (node = Data_Manager.get_field("Interblock Bond Node")::NodeScalarField{Bool},
@@ -129,7 +132,7 @@ function _critical_energy!(nodes::AbstractVector{Int64}, tension::Bool, shear::B
         R = node_rotation(deformation_gradient, iID, Val(D))
         @inbounds for jID in eachindex(neighbors)
             same_block(interblock, iID, neighbors[jID]) && continue
-            # deformation of the bond without the node's rigid rotation (R = I unless Remove Rotation)
+            # deformation of the bond without the node's rigid rotation (R = I unless Bond Deformation: no rotation)
             relative_displacement = deformed[jID] - R * undeformed[jID]
             compressed = deformed_length[jID] < undeformed_length[jID]
             if dot(relative_displacement, relative_displacement) == 0 ||
