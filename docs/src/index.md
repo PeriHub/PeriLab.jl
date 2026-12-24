@@ -80,6 +80,18 @@ quadrantChart
 
 PeriLab is open source under the BSD license and tested in continuous integration against reference results.
 
+## PeriHub and other tools around PeriLab
+
+PeriLab is controlled by an input deck and the command line. These projects build on it:
+
+| Project | Use it to |
+|:--------|:----------|
+| [PeriHub](https://github.com/PeriHub/PeriHub) | set up a model, run it and analyse the results in the browser, without writing an input deck ([user guide](https://perihub.github.io/PeriHub/)) |
+| [PeriHub Desktop](https://github.com/PeriHub/desktop) | use PeriHub and PeriLab as one Windows app, without Docker or a server ([download](https://github.com/PeriHub/desktop/releases)) |
+| [perilab-runner](https://github.com/PeriHub/perilab-runner) | run and evaluate simulations and parameter sweeps from scripts and AI coding agents, locally, on a PeriLab server or on Slurm clusters (pre-release) |
+
+PeriHub and PeriHub Desktop are distributed under the Sustainable Use License, perilab-runner under the BSD license.
+
 ## Questions?
 
 If there is something you expect PeriLab to be capable of, but

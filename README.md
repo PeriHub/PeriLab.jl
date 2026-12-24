@@ -51,6 +51,12 @@ SPDX-License-Identifier: BSD-3-Clause
 `PeriLab` is a Julia package for peridynamic simulations: fracture, contact, thermal and
 multi-physics problems, and additive manufacturing processes, from a laptop to an MPI cluster.
 
+> **Prefer a graphical interface?** [PeriHub](https://github.com/PeriHub/PeriHub) runs PeriLab from
+> the browser: set up a model, start the simulation and analyse the results in 3D, without writing
+> an input deck. See [PeriHub](#perihub-perilab-in-the-browser). On Windows,
+> [PeriHub Desktop](#perihub-desktop-for-windows) brings both as one app, without Docker or a
+> server.
+
 <!-- Gallery: GIFs uploaded to GitHub (github.com/user-attachments, not in the repository and the
 package download), rendered with assets/render_gif.py (< 3 MB each); the command for each tile is
 in the docstring of the script. Planned: model reduction, MPI scaling plot. -->
@@ -95,12 +101,14 @@ More videos on the [PeriHub YouTube channel](https://www.youtube.com/@PeriHub):
 
 ## Overview
 - [Features](#features)
+- [PeriHub: PeriLab in the browser](#perihub-perilab-in-the-browser)
+   - [PeriHub Desktop for Windows](#perihub-desktop-for-windows)
 - [Installation](#installation)
    - [Getting started](#getting-started)
    - [A minimal input deck](#a-minimal-input-deck)
    - [Parallel processing (MPI and threads)](#parallel-processing-mpi-and-threads)
    - [Docker](#docker)
-   - [Web framework PeriHub](#web-framework-perihub)
+- [Related projects](#related-projects)
 - [Documentation and examples](#documentation-and-examples)
 - [Contributing](#contributing)
 - [Questions](#questions)
@@ -138,6 +146,40 @@ More videos on the [PeriHub YouTube channel](https://www.youtube.com/@PeriHub):
 - Bond filters to cut bonds along planes or disks
 - ✅ Validated input: every key is declared with type, default and range; all problems in a deck are reported at once before the run. `PeriLab --json_schema` writes a JSON Schema for editor completion
 - 🌐 REST API to run and validate simulations, e.g. for the [PeriHub](https://github.com/PeriHub/PeriHub) web framework
+
+## PeriHub: PeriLab in the browser
+
+<a href="https://github.com/PeriHub/PeriHub"><img src="https://github.com/PeriHub/PeriHub/raw/main/docs/assets/images/PeriHub_demo.png" width="100%" alt="PeriHub: model setup on the left, simulation results on the right"></a>
+
+[PeriHub](https://github.com/PeriHub/PeriHub) is the web application for PeriLab. It generates
+the mesh and the input deck and runs the simulation on PeriLab:
+
+- Start from a built-in model and adjust its parameters with a live geometry preview
+- Define own models in YAML or Python
+- Analyse results in a 3D viewer, as plots and with crack analysis
+- Share models and materials in a team, with user accounts and OAuth2/OIDC login
+- Use the bundled PeriLab container or an external PeriLab server
+
+With Docker Compose installed:
+
+```sh
+git clone https://github.com/PeriHub/PeriHub.git
+cd PeriHub
+cp .env.example .env   # then fill in SESSION_SECRET
+docker compose up -d   # open http://localhost:8080
+```
+
+More in the [PeriHub user guide](https://perihub.github.io/PeriHub/) and the
+[video tutorials](https://www.youtube.com/@PeriHub).
+
+### PeriHub Desktop for Windows
+
+[PeriHub Desktop](https://github.com/PeriHub/desktop) packages PeriHub and the PeriLab solver as a
+Windows app: no Docker, no server. Download the installer of the current beta from the
+[release page](https://github.com/PeriHub/desktop/releases).
+
+PeriHub and PeriHub Desktop are distributed under the Sustainable Use License, not under PeriLab's
+BSD-3-Clause license.
 
 ## Installation
 
@@ -257,9 +299,13 @@ docker pull perihub/perilab
 docker run -it --rm -v <local_simulation_dir>:/app/simulations perihub/perilab bash
 ```
 
-### Web framework `PeriHub`
+## Related projects
 
-PeriLab is included as a ready-to-use application in the [PeriHub](https://github.com/PeriHub/PeriHub) web framework.
+- [PeriHub](https://github.com/PeriHub/PeriHub): web application to set up, run and analyse PeriLab simulations
+- [PeriHub Desktop](https://github.com/PeriHub/desktop): PeriHub and PeriLab as one Windows app
+- [perilab-runner](https://github.com/PeriHub/perilab-runner): run and evaluate simulations and parameter
+  sweeps from scripts and AI coding agents, locally, on a PeriLab server or on Slurm clusters (pre-release)
+- [Presentations](https://github.com/PeriHub/Presentations): slides of our conference talks
 
 ## Documentation and examples
 

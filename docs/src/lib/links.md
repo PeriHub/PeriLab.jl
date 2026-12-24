@@ -8,6 +8,9 @@ Below you can find a summary of some useful tools and links, that can help you g
 | [Docker Image](https://hub.docker.com/r/perihub/perilab) | Ready to use Docker Image |
 | [PeriLab-Results](https://perilab-results.nimbus-extern.dlr.de)     | Web-service for PeriLab Results|
 | [PeriHub](https://github.com/PeriHub/PeriHub)      | Web-Framework and API for PeriLab      |
+| [PeriHub Desktop](https://github.com/PeriHub/desktop) | PeriHub and PeriLab as one Windows app |
+| [perilab-runner](https://github.com/PeriHub/perilab-runner) | Run and evaluate simulations from scripts and AI coding agents (pre-release) |
+| [Presentations](https://github.com/PeriHub/Presentations) | Slides of our conference talks |
 | [ParaView](https://www.paraview.org) | Open source visualization software      |
 | [YouTube](https://www.youtube.com/@PeriHub) | Our YouTube channel |
 | [JuliaHub](https://juliahub.com) | Platform for scientific computing |
