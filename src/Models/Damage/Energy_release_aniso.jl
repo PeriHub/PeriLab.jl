@@ -40,6 +40,11 @@ Calculates the elastic energy of each bond and compares it to a critical one. If
 function compute_model(nodes::AbstractVector{Int64}, p::CriticalEnergyAnisotropicParams,
                        damage, block::Int64, time::Float64, dt::Float64)
     aniso = damage.base.anisotropic_damage
+    if aniso.bond_criterion == "Energy Shares"
+        linear = Data_Manager.get_block_models(block).material.base.linear_strain::Bool
+        critical = share_critical_values(aniso)
+        return with_dof(D -> _energy_shares!(nodes, p.compression, linear, critical, D))
+    end
     return _critical_energy_aniso!(nodes, p.compression == "none",
                                    p.compression == "shear",
                                    criterion_id(aniso.bond_criterion), aniso.exponent)
@@ -158,6 +163,150 @@ function _critical_energy_aniso!(nodes::AbstractVector{Int64}, tension::Bool, sh
     end
 end
 
+"Critical energy release rates (x stretched, x shortened, y, z, shear) of `Energy Shares`."
+function share_critical_values(aniso)
+    x, y = aniso.critical_value_x, aniso.critical_value_y
+    return (; x, x_compression = something(aniso.critical_value_x_compression, x), y,
+            z = something(aniso.critical_value_z, y),
+            shear = something(aniso.critical_value_shear, y))
+end
+
+"""
+    share_length_scaling(Val(D))
+
+Factors `(a, b)` of the critical bond energies `w_c = G q a (xi_x / delta)^2` along the material
+x axis and `w_c = G q b (|xi| / delta)^2` for the other shares, `q` from `get_quad_horizon`. The
+bond energy of a uniform strain grows with the same squares, so that all bonds of a uniformly
+strained point fail together; the factors keep the energy of a crack at `G`
+(the bonds crossing a unit area give the same integral as with constant `w_c`).
+"""
+share_length_scaling(::Val{2}) = (5 / 2, 5 / 3)
+share_length_scaling(::Val{3}) = (3.0, 3 / 2)
+
+"""
+    bond_energy_shares(stress, shape_bond, force, relative, bond, weight)
+
+Splits the work `force . relative` of one bond force (all in material axes) into the part of each
+normal stress and the rest, the work of the shear stresses. `weight` is the influence function
+times the bond damage, `shape_bond` is `K^-1 xi`. The zero energy control has no stress: its part
+of the work along each axis goes to this axis with the squared direction cosine of the bond.
+"""
+@inline function bond_energy_shares(stress::SMatrix{D,D,Float64}, shape_bond::SVector{D},
+                                    force::SVector{D}, relative::SVector{D},
+                                    bond::SVector{D}, weight::Float64) where {D}
+    normal = SVector(ntuple(k -> stress[k, k], Val(D)))
+    control = force - weight * (stress * shape_bond)
+    shares = weight * (normal .* shape_bond .* relative) +
+             control .* relative .* bond .^ 2 / dot(bond, bond)
+    return shares, dot(force, relative) - sum(shares)
+end
+
+"""
+    _energy_shares!(nodes, compression, linear, critical, Val(D))
+
+Bond criterion `Energy Shares`: a bond fails if
+
+`w_x / w_xc + w_y / w_yc + w_z / w_zc + w_shear / w_sc >= 1`
+
+with the shares of the bond energy from `bond_energy_shares`, averaged over both half bonds, and
+the critical energies of `share_length_scaling`. A bond that is shortened along y or z does not
+release the work of this normal stress (closed matrix crack), its shear work counts. Shortening
+along x counts with its own critical value for `Compression: full`, and not at all otherwise.
+"""
+function _energy_shares!(nodes::AbstractVector{Int64}, compression::String, linear::Bool,
+                         critical::NamedTuple, ::Val{D}) where {D}
+    nlist = Data_Manager.get_nlist()::BondScalarState{Int64}
+    update_list = Data_Manager.get_field("Update")::NodeScalarField{Bool}
+    bond_damage = Data_Manager.get_bond_damage("NP1")::BondScalarState{Float64}
+    undeformed_bond = Data_Manager.get_field("Bond Geometry")::BondVectorState{Float64,D}
+    bond_forces = Data_Manager.get_field("Bond Forces")::BondVectorState{Float64,D}
+    deformed_bond = Data_Manager.get_field("Deformed Bond Geometry",
+                                           "NP1")::BondVectorState{Float64,D}
+    influence = Data_Manager.get_field("Influence Function")::BondScalarState{Float64}
+    horizon = Data_Manager.get_field("Horizon")::NodeScalarField{Float64}
+    quad_horizons = Data_Manager.get_field("Quad Horizon")::NodeScalarField{Float64}
+    inverse_bond_id = Data_Manager.get_field("Inverse Bond ID")::BondScalarState{Int64}
+    rotation_tensor = Data_Manager.get_field("Rotation Tensor")::NodeTensorField{Float64}
+    gradient = Data_Manager.get_field("Deformation Gradient")::NodeTensorField{Float64}
+    inverse_shape = Data_Manager.get_field("Inverse Shape Tensor")::NodeTensorField{Float64}
+    stress = Data_Manager.get_field("Cauchy Stress", "NP1")::NodeTensorField{Float64}
+    volume = Data_Manager.get_field("Volume")::NodeScalarField{Float64}
+    dissipated_energy = Data_Manager.get_field("Dissipated Energy")::NodeScalarField{Float64}
+    full = compression == "full"
+    scale_x, scale = share_length_scaling(Val(D))
+    transverse_critical = SVector(ntuple(k -> k == 2 ? critical.y : critical.z, Val(D)))
+
+    # first Piola-Kirchhoff stress in the axes R
+    function piola(id, R)
+        S = node_tensor(stress, id, Val(D))
+        P = linear ? S : node_tensor(gradient, id, Val(D)) * S
+        return transpose(R) * P * R
+    end
+    @inbounds for iID in nodes
+        neighbors = nlist[iID]
+        undeformed = undeformed_bond[iID]
+        deformed = deformed_bond[iID]
+        inverse_ids = inverse_bond_id[iID]
+        forces = bond_forces[iID]
+        damage = bond_damage[iID]
+        omega = influence[iID]
+        R = node_tensor(rotation_tensor, iID, Val(D))
+        P = piola(iID, R)
+        shape = transpose(R) * node_tensor(inverse_shape, iID, Val(D))
+        q = quad_horizons[iID] / horizon[iID]^2
+        for jID in eachindex(neighbors)
+            damage[jID] == 0 && continue
+            inverse_neighborID = inverse_ids[jID]
+            inverse_neighborID == 0 && continue
+            neighborID = neighbors[jID]
+            bond = transpose(R) * undeformed[jID]
+            relative = transpose(R) * (deformed[jID] - undeformed[jID])
+            dot(relative, relative) == 0 && continue
+            # the damage of this side for both: the neighbor may have lost the bond in this pass
+            weight = damage[jID] * omega[jID]
+            shares, shear = bond_energy_shares(P, shape * undeformed[jID],
+                                               transpose(R) * forces[jID], relative, bond,
+                                               weight)
+            # the neighbor in its own material axes: bond and displacement change their sign
+            Rj = node_tensor(rotation_tensor, neighborID, Val(D))
+            shares_j, shear_j = bond_energy_shares(piola(neighborID, Rj),
+                                                   -(transpose(Rj) *
+                                                     (node_tensor(inverse_shape, neighborID,
+                                                                  Val(D)) *
+                                                      undeformed[jID])),
+                                                   transpose(Rj) *
+                                                   bond_forces[neighborID][inverse_neighborID],
+                                                   -(transpose(Rj) *
+                                                     (deformed[jID] - undeformed[jID])),
+                                                   -(transpose(Rj) * undeformed[jID]),
+                                                   weight)
+            shares = 0.25 * (shares + shares_j)
+            shear = max(0.25 * (shear + shear_j), 0.0)
+
+            stretched = bond .* relative .> 0
+            index = 0.0
+            if bond[1]^2 > 1e-12 * dot(bond, bond) && (stretched[1] || full)
+                G = stretched[1] ? critical.x : critical.x_compression
+                index += max(shares[1], 0.0) / (G * q * scale_x * bond[1]^2)
+            end
+            other = shear / critical.shear
+            for k in 2:D
+                stretched[k] && (other += max(shares[k], 0.0) / transverse_critical[k])
+            end
+            # a crack along the fibres does not cut the bonds parallel to them
+            across = dot(bond, bond) - bond[1]^2
+            if across > 1e-12 * dot(bond, bond)
+                index += other / (q * scale * dot(bond, bond))
+            end
+            index >= 1 || continue
+            dissipated_energy[iID] += max(sum(shares) + shear, 0.0) * volume[iID] *
+                                      volume[neighborID]
+            damage[jID] = 0.0
+            update_list[iID] = true
+        end
+    end
+end
+
 """
     directional_critical_value(crit_vals, weights, exponent)
 
@@ -205,6 +354,28 @@ function fields_for_local_synchronization(model::String)
     download_from_cores = false
     upload_to_cores = true
     Data_Manager.set_local_synch(model, "Bond Forces", download_from_cores, upload_to_cores)
+end
+
+"Exchange of the neighbor fields `Energy Shares` reads (stress, deformation gradient, shape tensor)."
+function energy_share_synchronization(model::String)
+    # created here, since the exchange needs them on every rank
+    dof = Data_Manager.get_dof()
+    Data_Manager.create_node_tensor_field("Cauchy Stress", Float64, dof)
+    for field in ("Deformation Gradient", "Inverse Shape Tensor")
+        Data_Manager.create_constant_node_tensor_field(field, Float64, dof)
+    end
+    for field in ("Cauchy Stress", "Deformation Gradient", "Inverse Shape Tensor")
+        Data_Manager.set_local_synch(model, field, false, true)
+    end
+end
+
+"`Energy Shares` needs the stress and the shape tensor of the correspondence formulation per point."
+function check_share_material(block::Int64)
+    material = Data_Manager.get_block_models(block).material
+    if material === nothing || !material.correspondence || material.base.bond_associated ||
+       material.base.horizon_partitions !== nothing
+        @abort "Bond Criterion \"Energy Shares\" needs a correspondence material (not bond-associated, no Horizon Partitions) in block $block."
+    end
 end
 
 """
@@ -255,6 +426,7 @@ function init_model(nodes::AbstractVector{Int64}, p::CriticalEnergyAnisotropicPa
         # component along that material axis, the other components stay
         Data_Manager.create_constant_node_scalar_field("Anisotropic Force Filter", Bool)
     end
+    aniso.bond_criterion == "Energy Shares" && check_share_material(block)
     init_inverse_bond_id()
     horizon = Data_Manager.get_field("Horizon")
     thickness::Float64 = p.thickness

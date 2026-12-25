@@ -22,10 +22,18 @@ import .....ParameterSpec: check!
     critical_value_y::Float64 = req("Critical Value Y")
     "Critical bond energy for the bond share along the material z axis (3D); the y value if not given"
     critical_value_z::Union{Nothing,Float64} = opt("Critical Value Z"; default = nothing)
-    "How a bond fails: Axis (each material axis fails on its own, the bond keeps the share of the intact axes), Axis Force (Axis, and the bond fails completely if a failed axis has a weight >= 0.5), Directional (the bond fails as a whole at the critical value interpolated for its direction), Axis Stretch and Directional Stretch (the same with critical stretches as critical values)"
+    "Energy Shares only: critical energy release rate of the shear stresses in material axes; the y value if not given"
+    critical_value_shear::Union{Nothing,Float64} = opt("Critical Value Shear";
+                                                       default = nothing, min = 0)
+    "Energy Shares only: critical energy release rate along the material x axis for bonds shortened in this direction (needs Compression: full); the x value if not given"
+    critical_value_x_compression::Union{Nothing,
+                                        Float64} = opt("Critical Value X Compression";
+                                                       default = nothing, min = 0)
+    "How a bond fails: Axis (each material axis fails on its own, the bond keeps the share of the intact axes), Axis Force (Axis, and the bond fails completely if a failed axis has a weight >= 0.5), Directional (the bond fails as a whole at the critical value interpolated for its direction), Axis Stretch and Directional Stretch (the same with critical stretches as critical values), Energy Shares (the bond energy is split by the stresses in material axes, the bond fails as a whole if the sum of the shares over their critical values reaches one; correspondence models)"
     bond_criterion::String = opt("Bond Criterion"; default = "Axis",
                                  allowed = ["Axis", "Axis Force", "Directional",
-                                     "Axis Stretch", "Directional Stretch"])
+                                     "Axis Stretch", "Directional Stretch",
+                                     "Energy Shares"])
     "Axis Force only: a failed axis removes the bond force component along it (correspondence models)"
     force_filter::Bool = opt("Force Filter"; default = true)
     "Exponent n of the directional interpolation of the critical values (Directional, Directional Stretch)"
@@ -276,6 +284,9 @@ Defines all synchronization fields for local synchronization
 function fields_for_local_synchronization(model, block)
     damage = Data_Manager.get_block_models(block).damage
     model_module(damage.model).fields_for_local_synchronization(model)
+    aniso = damage.base.anisotropic_damage
+    aniso !== nothing && aniso.bond_criterion == "Energy Shares" &&
+        Critical_Energy_Aniso.energy_share_synchronization(model)
 end
 """
     damage_index(::Union{SubArray, Vector{Int64})

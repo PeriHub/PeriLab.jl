@@ -187,3 +187,150 @@ end
     p = merge(ut_aniso("Axis"), Dict{String,Any}("Interlayer Bonding" => true))
     @test_throws PeriLab.PeriLabError ut_aniso_setup(p)
 end
+
+@testset "bond energy shares" begin
+    S = PeriLab.Data_Manager.SVector{2,Float64}
+    M = CEA.SMatrix{2,2,Float64}
+    stress = M([100.0 5.0; 5.0 2.0])
+    a, xi, eta = S(0.3, 0.1), S(1.5, 0.5), S(0.02, -0.01)
+    # force from the stress only: normal stresses times their part of the displacement
+    shares, shear = CEA.bond_energy_shares(stress, a, 0.8 * (stress * a), eta, xi, 0.8)
+    @test shares ≈ 0.8 * S(100 * 0.3 * 0.02, 2 * 0.1 * -0.01)
+    @test shear ≈ 0.8 * 5.0 * (0.1 * 0.02 + 0.3 * -0.01)
+    # zero energy control: its work goes to the axes with the direction cosines squared
+    control = S(1.0, 3.0)
+    shares2, shear2 = CEA.bond_energy_shares(stress, a, 0.8 * (stress * a) + control, eta,
+                                             xi, 0.8)
+    @test shares2 - shares ≈ S(1.0 * 0.02 * 0.9, 3.0 * -0.01 * 0.1)
+    @test sum(shares2) + shear2 ≈ (0.8 * (stress * a) + control)' * eta
+end
+
+# lattice with the uniform displacement gradient `H` and the stress `sigma` (material axes,
+# rotated by `phi`) and correspondence forces; returns the bond damage of the middle point
+function ut_share_lattice(H, sigma, raw; phi = 0.0, delta = 3.015, n = 7,
+                          compression = "full")
+    DM = PeriLab.Data_Manager
+    DM.initialize_data()
+    points = [(i, j) for j in 1:n for i in 1:n]
+    DM.set_num_controller(length(points))
+    DM.set_dof(2)
+    neighbors = [[k
+                  for k in eachindex(points)
+                  if k != i && hypot((points[k] .- points[i])...) <= delta]
+                 for i in eachindex(points)]
+    DM.create_constant_node_scalar_field("Number of Neighbors", Int64) .= length.(neighbors)
+    nlist = DM.create_constant_bond_scalar_state("Neighborhoodlist", Int64)
+    for i in eachindex(points)
+        nlist[i] .= neighbors[i]
+    end
+    DM.set_inverse_nlist(PeriLab.Helpers.find_inverse_bond_id(nlist))
+    DM.create_constant_node_scalar_field("Block_Id", Int64) .= 1
+    DM.create_constant_node_scalar_field("Update", Bool)
+    DM.create_constant_node_scalar_field("Horizon", Float64) .= delta
+    DM.create_constant_node_scalar_field("Volume", Float64) .= 1.0
+    DM.create_constant_node_scalar_field("Dissipated Energy", Float64)
+    DM.create_bond_scalar_state("Bond Damage", Float64; default_value = 1)
+    S = DM.SVector{2,Float64}
+    Q = [cosd(phi) -sind(phi); sind(phi) cosd(phi)]
+    H, sigma = Q * H * Q', Q * sigma * Q'
+    R = DM.create_constant_node_tensor_field("Rotation Tensor", Float64, 2)
+    F = DM.create_constant_node_tensor_field("Deformation Gradient", Float64, 2)
+    Kinv = DM.create_constant_node_tensor_field("Inverse Shape Tensor", Float64, 2)
+    _, stress = DM.create_node_tensor_field("Cauchy Stress", Float64, 2)
+    omega = DM.create_constant_bond_scalar_state("Influence Function", Float64)
+    xi = DM.create_constant_bond_vector_state("Bond Geometry", Float64, 2)
+    _, y = DM.create_bond_vector_state("Deformed Bond Geometry", Float64, 2)
+    forces = DM.create_constant_bond_vector_state("Bond Forces", Float64, 2)
+    middle = (length(points) + 1) ÷ 2
+    # the shape tensor of a full neighborhood everywhere, so that both half bonds are equal
+    shape = sum(collect(points[k] .- points[middle]) *
+                collect(points[k] .- points[middle])'
+                for k in neighbors[middle])
+    for i in eachindex(points)
+        R[i, :, :], F[i, :, :] = Q, [1 0; 0 1] + H
+        Kinv[i, :, :], stress[i, :, :] = inv(shape), sigma
+        omega[i] .= 1.0
+        for (q, k) in enumerate(neighbors[i])
+            b = [Float64.(points[k] .- points[i])...]
+            xi[i][q], y[i][q] = S(b), S(b + H * b)
+            forces[i][q] = S(sigma * inv(shape) * b)
+        end
+    end
+    DM.set_rotation(true)
+    d = ut_typed_damage(Dict{String,Any}("Damage Model" => "Critical Energy Anisotropic",
+                                         "Critical Value" => 1.0,
+                                         "Compression" => compression,
+                                         "Anisotropic Damage" =>
+                                             merge(Dict{String,Any}("Bond Criterion" => "Energy Shares"),
+                                                   raw)))
+    CEA.init_inverse_bond_id()
+    DM.create_constant_node_scalar_field("Quad Horizon",
+                                         Float64) .= CEA.get_quad_horizon(delta,
+                                                                          2,
+                                                                          1.0)
+    CEA._energy_shares!([middle], d.model.compression, true,
+                        CEA.share_critical_values(d.base.anisotropic_damage), Val(2))
+    bonds = [S(Q' * b) for b in xi[middle]]
+    return bonds, collect(DM.get_bond_damage("NP1")[middle]), shape[1, 1], delta
+end
+
+@testset "anisotropic Energy Shares criterion" begin
+    raw = Dict{String,Any}("Critical Value X" => 20.0, "Critical Value Y" => 0.3,
+                           "Critical Value Shear" => 0.8,
+                           "Critical Value X Compression" => 5.0)
+    E1, E2, G12 = 170e3, 9e3, 5e3
+    # strain at which w_x = w_xc: E e^2 xi_x^2 / (2 K) = G q 5/2 (xi_x/delta)^2
+    q(delta) = CEA.get_quad_horizon(delta, 2, 1.0)
+    limit(G, E, factor, shape, delta) = sqrt(2 * shape * G * q(delta) * factor /
+                                             (E * delta^2))
+    _, _, shape, delta = ut_share_lattice(zeros(2, 2), zeros(2, 2), raw)
+    @testset "phi = $phi" for phi in (0.0, 30.0)
+        # stress along the fibres: every bond with an extent along them fails at the same strain
+        for (G, sign, mode) in ((20.0, 1, "full"), (5.0, -1, "full"))
+            e = sign * limit(G, E1, 5 / 2, shape, delta)
+            for (factor, value) in ((0.999, 1.0), (1.001, 0.0))
+                b, damage = ut_share_lattice([factor*e 0; 0 0], [E1*factor*e 0; 0 0], raw;
+                                             phi, compression = mode)
+                @test all(damage[k] == (abs(b[k][1]) > 1e-6 ? value : 1.0)
+                          for k in eachindex(b))
+            end
+        end
+        # opening across the fibres: the bonds along the normal of the crack fail first
+        e = limit(0.3, E2, 5 / 3, shape, delta)
+        b, damage = ut_share_lattice([0 0; 0 1.001e], [0 0; 0 E2*1.001e], raw; phi)
+        @test all((damage[k] == 0) == (abs(b[k][1]) < 1e-6) for k in eachindex(b))
+        # closed crack: no failure
+        _, damage = ut_share_lattice([0 0; 0 -5e], [0 0; 0 -E2*5e], raw; phi)
+        @test all(==(1.0), damage)
+        # shear with the toughness 0.8; the bonds along the fibres stay
+        g = 20 * limit(0.8, G12, 5 / 3, shape, delta)
+        b, damage = ut_share_lattice([0 g; 0 0], [0 G12*g; G12*g 0], raw; phi)
+        @test all(damage[k] == 1.0 for k in eachindex(b) if abs(b[k][2]) < 1e-6)
+        @test any(==(0.0), damage)
+    end
+    # compression none: shortened fibres do not fail
+    e = -3 * limit(20.0, E1, 5 / 2, shape, delta)
+    _, damage = ut_share_lattice([e 0; 0 0], [E1*e 0; 0 0], raw; compression = "none")
+    @test all(==(1.0), damage)
+end
+
+@testset "Energy Shares length scaling keeps the crack energy" begin
+    # integral of the bonds crossing a unit area, constant w_c against the scaled ones
+    n = 400
+    r = ((1:n) .- 0.5) ./ n
+    t = (((1:n) .- 0.5) ./ n .- 0.5) .* pi
+    crossing(f) = sum(f(x, a) * x^2 * cos(a) for x in r, a in t)
+    a, b = CEA.share_length_scaling(Val(2))
+    @test crossing((x, w) -> a * (x * cos(w))^2)≈crossing((x, w) -> 1.0) rtol=1e-3
+    @test crossing((x, w) -> b * x^2)≈crossing((x, w) -> 1.0) rtol=1e-3
+    t3 = ((1:n) .- 0.5) ./ n .* (pi / 2)
+    crossing3(f) = sum(f(x, a) * x^3 * cos(a) * sin(a) for x in r, a in t3)
+    a, b = CEA.share_length_scaling(Val(3))
+    @test crossing3((x, w) -> a * (x * cos(w))^2)≈crossing3((x, w) -> 1.0) rtol=1e-3
+    @test crossing3((x, w) -> b * x^2)≈crossing3((x, w) -> 1.0) rtol=1e-3
+end
+
+@testset "Energy Shares needs a correspondence material" begin
+    p = ut_aniso("Energy Shares")
+    @test_throws PeriLab.PeriLabError ut_aniso_setup(p)
+end

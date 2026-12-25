@@ -43,6 +43,36 @@ using PeriLab, Markdown
 Markdown.parse(PeriLab.parameter_table("Damage Models → Anisotropic Damage"))
 ```
 
+### Energy Shares
+
+`Bond Criterion: Energy Shares` separates the failure modes of a fibre reinforced ply. The other energy criteria compare the whole bond energy with a critical value that depends on the direction of the bond. Under a load along the fibres every inclined bond then carries fibre energy but is compared with a value close to the small one of the matrix, and the ply splits far below its strength. Here the bond energy $w$ itself is split by the normal stresses $P_{kk}$ in the material axes ($x$ along the fibre)
+
+$$w_k = \tfrac{1}{2}\,\omega\, P_{kk}\,(\mathbf{K}^{-1}\boldsymbol\xi)_k\,\eta_k, \qquad w_s = w - \sum_k w_k,$$
+
+averaged over both points of the bond ($w_s$ is the work of the shear stresses; the work of the zero energy control goes to the axes with the squared direction cosines of the bond). The bond fails completely if
+
+$$\frac{w_x}{w_{xc}} + \frac{w_y}{w_{yc}} + \frac{w_z}{w_{zc}} + \frac{w_s}{w_{sc}} \ge 1.$$
+
+The critical energies grow with the squares of the bond extent, $w_{xc} \propto G_x\,\xi_x^2/\delta^2$ and $w_{yc} \propto G_y\,|\boldsymbol\xi|^2/\delta^2$ (also $z$, shear), scaled such that a crack dissipates $G$. All bonds of a uniformly stressed point along the fibres then fail together, at the strain (2D)
+
+$$\varepsilon_x^2 = \frac{15\pi}{16}\frac{G_x}{E_x\delta}, \qquad \varepsilon_y^2 = \frac{5\pi}{8}\frac{G_y}{E_y\delta}.$$
+
+Shortening normal to the fibres releases only shear energy (closed crack). Shortening along the fibres counts with `Critical Value X Compression` for `Compression: full` and is ignored for `none` and `shear`. The criterion needs a correspondence material with one deformation gradient per point (not `Bond Associated`, no `Horizon Partitions`).
+
+```yaml
+Damage Models:
+  Ply:
+    Damage Model: Critical Energy Anisotropic
+    Critical Value: 1.0            # required key, not used by the anisotropic criteria
+    Compression: full
+    Anisotropic Damage:
+      Bond Criterion: Energy Shares
+      Critical Value X: 81.5
+      Critical Value X Compression: 21.5
+      Critical Value Y: 0.277
+      Critical Value Shear: 0.788
+```
+
 ## Interblock Damage
 
 Interlaminar behaviour between different material blocks can be defined using the `Interblock Critical Value` parameter.
