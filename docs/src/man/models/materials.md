@@ -122,6 +122,13 @@ Markdown.parse(PeriLab.parameter_table("Correspondence VUMAT"))
 
 A rigid block: no internal forces and no deformation. It has no keys of its own.
 
+## Licensed material models
+
+A material model that PeriLab does not know is looked up in the licensed modules of the
+type `MaterialModel`, e.g. `Layered Shell` for thin laminates. The license server is
+contacted only for such decks. The keys of these models are part of the schema printed by
+`PeriLab --json_schema` if a license is configured.
+
 ## Model merging
 
 In PeriLab you are able to combine models with each other, by simply adding a +. Therefore, modules can be merged and double coding can be avoided.

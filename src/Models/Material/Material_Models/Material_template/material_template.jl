@@ -50,6 +50,10 @@ function fe_support()
     return false
 end
 
+# Orthotropic or anisotropic constants (stiffness matrix) are rejected for models other than
+# correspondence unless the module evaluates them itself and says so by
+# uses_stiffness_matrix() = true
+
 """
   init_model(nodes::AbstractVector{Int64}, p, material, block::Int64)
 

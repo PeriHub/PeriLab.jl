@@ -588,9 +588,24 @@ end
         raw["C$i$j"] = 1.0
     end
     @test_logs (:error,
-                "Material Model \"PD Solid Elastic\": Symmetry \"anisotropic\" defines a stiffness matrix, which only correspondence models support.") match_mode=:any @test_throws PeriLab.PeriLabError typed_block_material(raw)
+                "Material Model \"PD Solid Elastic\": Symmetry \"anisotropic\" defines a stiffness matrix, which this material model does not support.") match_mode=:any @test_throws PeriLab.PeriLabError typed_block_material(raw)
     raw["Material Model"] = "Correspondence Elastic"
     @test typed_block_material(raw).moduli === nothing
+end
+
+@testset "licensed material models are loaded only for unknown models" begin
+    deck(name) = Dict("PeriLab" => Dict("Models" => Dict("Material Models" =>
+                                    Dict("A" => Dict("Material Model" => name)))))
+    @test isempty(BMAT.load_licensed_models(nothing))
+    @test isempty(BMAT.load_licensed_models(Dict("PeriLab" => Dict())))
+    @test isempty(BMAT.load_licensed_models(deck("PD Solid Elastic")))
+    @test isempty(BMAT.load_licensed_models(deck("PD Solid Elastic + PD Solid Plastic")))
+    # a model that evaluates orthotropic constants itself says so
+    @test !BMAT.uses_stiffness_matrix(BMAT.model_parts(typed_block_material(Dict("Material Model" => "PD Solid Elastic",
+                                                                                 "Bulk Modulus" =>
+                                                                                     7.0,
+                                                                                 "Shear Modulus" =>
+                                                                                     2.0)).model)[1])
 end
 
 @testset "critical bulk modulus" begin

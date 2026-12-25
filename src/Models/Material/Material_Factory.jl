@@ -9,7 +9,7 @@ include("Material_Models/Ordinary/Ordinary.jl")
 using TimerOutputs: @timeit, @timeit_debug
 using ....Data_Manager
 using ....PeriLabExceptions: @abort
-using ....ModuleLoader: find_registered_modules
+using ....ModuleLoader: find_registered_modules, licensed_modules
 using ....Helpers: each_call, with_dof
 using .....ParameterSpec: @params, Dependent, register_base!, WithBase, Composite,
                           ParseContext, add_error!, join_path, Table1D, Constant,
@@ -614,8 +614,9 @@ function block_material(wb::WithBase, dof::Int64)
     bond_based = is_bond_based(model_name)
     correspondence = correspondence_model(wb.model, model_name)
     moduli = elastic_moduli(wb.base, bond_based, dof)
-    if moduli === nothing && !correspondence
-        @abort "Material Model \"$model_name\": Symmetry \"$(wb.base.symmetry)\" defines a stiffness matrix, which only correspondence models support."
+    if moduli === nothing && !correspondence &&
+       !all(uses_stiffness_matrix, model_parts(wb.model))
+        @abort "Material Model \"$model_name\": Symmetry \"$(wb.base.symmetry)\" defines a stiffness matrix, which this material model does not support."
     end
     return BlockMaterial(wb.base, wb.model, material_symmetry(wb.base.symmetry, dof),
                          hooke_symmetry(wb.base.symmetry, dof), moduli,
@@ -628,8 +629,62 @@ function block_material(wb::WithBase, dof::Int64)
                          correspondence, table_parameters(wb))
 end
 
+"""
+    uses_stiffness_matrix(part)
+
+`true` if the module of the model evaluates orthotropic or anisotropic constants itself; it
+then defines `uses_stiffness_matrix() = true` (see `material_template.jl`).
+"""
+function uses_stiffness_matrix(part)
+    mod = model_module(part)
+    return isdefined(mod, :uses_stiffness_matrix) &&
+           Base.invokelatest(mod.uses_stiffness_matrix)
+end
+
 "A model struct defined in the Correspondence module (a correspondence formulation)."
 is_correspondence(part) = parentmodule(model_module(part)) === Correspondence
+
+############################################################################################
+# licensed material models
+
+global licensed = Any[]
+
+"""
+    load_licensed_models()
+
+Includes the licensed material models (license type `MaterialModel`) once; they register
+themselves with `register_material`. They provide the interface of
+`Material_template/material_template.jl`.
+"""
+function load_licensed_models()
+    isempty(licensed) || return licensed
+    global licensed = licensed_modules(@__MODULE__, "MaterialModel")
+    return licensed
+end
+
+"""
+    load_licensed_models(raw_deck)
+
+Loads the licensed material models only if the raw input deck names a material model that
+is not registered, so that other runs never contact the license server.
+"""
+function load_licensed_models(raw_deck::AbstractDict)
+    models = get(get(raw_deck, "PeriLab", Dict()), "Models", nothing)
+    models isa AbstractDict || return Any[]
+    materials = get(models, "Material Models", nothing)
+    materials isa AbstractDict || return Any[]
+    known = registered_names(:material)
+    for material in values(materials)
+        name = material isa AbstractDict ? get(material, "Material Model", nothing) :
+               nothing
+        name isa AbstractString || continue
+        all(in(known), strip.(split(name, "+"))) || return load_licensed_models()
+    end
+    return Any[]
+end
+
+# not a deck (empty file, a list): the input validation reports it
+load_licensed_models(raw_deck) = Any[]
 
 """
     correspondence_model(model, name)
