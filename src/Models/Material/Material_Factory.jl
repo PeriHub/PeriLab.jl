@@ -641,6 +641,30 @@ function uses_stiffness_matrix(part)
            Base.invokelatest(mod.uses_stiffness_matrix)
 end
 
+"""
+    static_start!(block_nodes, free_dof, tolerance)
+
+Start values of a static step: a material module may define
+`static_start!(nodes, part, material, block, free_dof, tolerance)`, which writes the
+displacements of the free dof with force densities below `tolerance` into
+`Displacements` NP1. Returns whether one did.
+"""
+function static_start!(block_nodes, free_dof::Vector{Int64}, tolerance::Float64)
+    found = false
+    for (block, nodes) in pairs(block_nodes)
+        material = Data_Manager.get_block_models(block).material
+        material === nothing && continue
+        for part in model_parts(material.model)
+            mod = model_module(part)
+            isdefined(mod, :static_start!) || continue
+            Base.@invokelatest mod.static_start!(nodes, part, material, block, free_dof,
+                                                 tolerance)
+            found = true
+        end
+    end
+    return found
+end
+
 "A model struct defined in the Correspondence module (a correspondence formulation)."
 is_correspondence(part) = parentmodule(model_module(part)) === Correspondence
 

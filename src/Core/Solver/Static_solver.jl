@@ -42,6 +42,7 @@ end
 __init__() = register_solver("Static", StaticParams)
 # using ...MPI_Communication: barrier
 using ..Model_Factory
+using ..Model_Factory: Material
 using ..Boundary_Conditions: apply_bc_dirichlet, apply_bc_neumann, find_bc_free_dof,
                              BoundaryCondition
 using ...Logging_Module: print_table
@@ -182,8 +183,6 @@ mutable struct StaticWorkspace{P<:Tuple}
     show_trace::Bool
     m::Int64
     start_u::Matrix{Float64}
-    uNP1::Matrix{Float64}
-    forces::Matrix{Float64}
     volume::Vector{Float64}
     active_list::Vector{Bool}
     # the typed model calls (`Model_Factory.model_plan`), built once
@@ -205,8 +204,6 @@ function prepare_solver(run::SolverRun{StaticParams}, ctx::SolverContext)
                            options.show_solver_iteration,
                            options.m,
                            Data_Manager.get_field("Start_Values"),
-                           Data_Manager.get_field("Displacements", "NP1"),
-                           Data_Manager.get_field("Forces", "NP1"),
                            Data_Manager.get_field("Volume"),
                            Data_Manager.get_field("Active"),
                            Model_Factory.model_plan(ctx.block_nodes))
@@ -231,6 +228,13 @@ function time_step!(ws::StaticWorkspace, run::SolverRun{StaticParams}, ctx::Solv
                                      1:Data_Manager.get_nnodes())
     compute_parabolic_problems_before_model_evaluation(active_nodes, run)
     apply_bc_dirichlet(["Displacements", "Temperature"], bcs, time, step_time + dt)
+    # N and NP1 are swapped after every step, so the fields are fetched here
+    uNP1 = Data_Manager.get_field("Displacements", "NP1")::Matrix{Float64}
+    uNP1[ws.bc_free_dof] .= ws.start_u[ws.bc_free_dof]
+    # a material model may bring the equilibrium; nlsolve then only checks it
+    if Material.static_start!(block_nodes, ws.bc_free_dof, ws.ftol * ws.scaling)
+        ws.start_u .= uNP1
+    end
     sol = nlsolve((residual, U) -> residual!(residual, U, ws.bc_free_dof, ws.models,
                                              block_nodes, dt,
                                              time, run.models, synchronise_field,
@@ -244,7 +248,7 @@ function time_step!(ws::StaticWorkspace, run::SolverRun{StaticParams}, ctx::Solv
                   method = :anderson,
                   m = ws.m)
     compute_parabolic_problems_after_model_evaluation(active_nodes, run, dt)
-    ws.start_u = copy(ws.uNP1)
+    ws.start_u .= uNP1
     if !sol.x_converged && !sol.f_converged
         return StepFailed("no convergence after $(ws.iterations) iterations (scaled residual $(@sprintf("%.3e", sol.residual_norm)), Residual tolerance $(ws.ftol))")
     end
@@ -252,8 +256,9 @@ function time_step!(ws::StaticWorkspace, run::SolverRun{StaticParams}, ctx::Solv
     active_nodes = find_active_nodes(ws.active_list, active_nodes,
                                      1:Data_Manager.get_nnodes())
     force_densities = Data_Manager.get_field("Force Densities", "NP1")
-    @. @views ws.forces[active_nodes, :] = force_densities[active_nodes, :] *
-                                           ws.volume[active_nodes]
+    forces = Data_Manager.get_field("Forces", "NP1")
+    @. @views forces[active_nodes, :] = force_densities[active_nodes, :] *
+                                        ws.volume[active_nodes]
     return nothing
 end
 
