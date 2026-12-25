@@ -7,6 +7,7 @@ using LinearAlgebra
 using Printf
 using Logging
 using TimerOutputs: @timeit
+using Polyester: @batch
 
 using ...Data_Manager
 using ...PeriLabExceptions: @abort
@@ -311,6 +312,9 @@ function time_step!(ws::VerletWorkspace, run::SolverRun{VerletParams}, ctx::Solv
     return nothing
 end
 
+"Fewer nodes per thread are not worth the start of the threads."
+const MINBATCH_NODES = 4096
+
 function update_velocity_and_position!(dt::Float64,
                                        numerical_damping::Float64,
                                        active_nodes::AbstractVector{Int},
@@ -332,16 +336,16 @@ function update_velocity_and_position!(dt::Float64,
     damping::Float64 = 1.0 - numerical_damping
 
     # Prädiktor-Halbschritt für die Geschwindigkeit
-    @inbounds for i in active_nodes
-        for d in axes(vNP1, 2)
+    @batch minbatch=MINBATCH_NODES for i in active_nodes
+        @inbounds for d in axes(vNP1, 2)
             vNP1[i, d] = damping * vN[i, d] + c * aN[i, d]
         end
     end
 
     apply_bc_dirichlet(bc_velocity, time, step_time)
 
-    @inbounds for i in active_nodes
-        for d in axes(uNP1, 2)
+    @batch minbatch=MINBATCH_NODES for i in active_nodes
+        @inbounds for d in axes(uNP1, 2)
             uNP1[i, d] = uN[i, d] + dt * vNP1[i, d]
         end
     end
@@ -360,8 +364,8 @@ function finish_velocity!(dt::Float64, active_nodes::AbstractVector{Int},
     vNP1::NodeVectorField{Float64} = Data_Manager.get_field("Velocity", "NP1")
     aNP1::NodeVectorField{Float64} = Data_Manager.get_field("Acceleration", "NP1")
     c::Float64 = 0.5 * dt
-    @inbounds for i in active_nodes
-        for d in axes(vNP1, 2)
+    @batch minbatch=MINBATCH_NODES for i in active_nodes
+        @inbounds for d in axes(vNP1, 2)
             vNP1[i, d] += c * aNP1[i, d]
         end
     end
@@ -380,8 +384,8 @@ function compute_forces!(volume::Vector{Float64}, density::Vector{Float64},
     force_densities::NodeVectorField{Float64} = Data_Manager.get_field("Force Densities",
                                                                        "NP1")
     aNP1::NodeVectorField{Float64} = Data_Manager.get_field("Acceleration", "NP1")
-    @inbounds for i in active_nodes
-        for d in axes(forces, 2)
+    @batch minbatch=MINBATCH_NODES for i in active_nodes
+        @inbounds for d in axes(forces, 2)
             forces[i, d] = external_forces[i, d]
             fd = force_densities[i, d] + external_force_densities[i, d] +
                  external_forces[i, d] / volume[i]
@@ -416,16 +420,16 @@ function compute_forces_add!(volume, mass, active_nodes, has_material::Bool)
 end
 function update_deformed_coordinates!(deformed_coorNP1, coor, active_nodes,
                                       has_material::Bool)
-    has_material ?
-    uNP1::NodeVectorField{Float64} = Data_Manager.get_field("Displacements",
-                                                            "NP1") : nothing
-    @inbounds for i in active_nodes
-        for d in axes(coor, 2)
-            if has_material
-                deformed_coorNP1[i, d] = coor[i, d] + uNP1[i, d]
-            else
-                deformed_coorNP1[i, d] = coor[i, d]
-            end
+    if !has_material
+        @inbounds for i in active_nodes, d in axes(coor, 2)
+            deformed_coorNP1[i, d] = coor[i, d]
+        end
+        return nothing
+    end
+    uNP1::NodeVectorField{Float64} = Data_Manager.get_field("Displacements", "NP1")
+    @batch minbatch=MINBATCH_NODES for i in active_nodes
+        @inbounds for d in axes(coor, 2)
+            deformed_coorNP1[i, d] = coor[i, d] + uNP1[i, d]
         end
     end
     return nothing
