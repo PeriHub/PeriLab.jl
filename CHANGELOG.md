@@ -15,6 +15,18 @@ All notable changes to this project will be documented in this file.
 - Critical Energy: `Only Interblock Bonds` evaluates only the bonds between different blocks (with their Interblock
   Critical Value); bonds within a block are skipped and never break, which saves most of the damage cost when only an
   interface can fail
+- Critical Energy: `Bond Energy: path` integrates the bond energy along the deformation path, needed for inelastic
+  materials (default `end point`: unchanged)
+
+### Fixed
+
+- PD Solid Plastic (changes the results of this material):
+  - unloading follows the elastic slope from the current plastic state instead of jumping back to the elastic line
+  - the plastic extension is scaled with the weighted volume, as the elastic part
+  - repeated evaluations of a step (static solver, new damage) no longer add up plastic deformation
+  - the output `Lambda Plastic` holds the plastic multiplier instead of zero
+  - the yield value follows from the weighted volume, so that the material yields at the entered von Mises stress also in
+    2D (before about twice as high), at surfaces, with coarse neighborhoods, damage and other influence functions
 
 ## [3.1.3] - 2026-12-22
 

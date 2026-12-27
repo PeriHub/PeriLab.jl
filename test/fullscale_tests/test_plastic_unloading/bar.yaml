@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# Units: N, mm; mesh written by test_plastic_unloading.jl
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: bar_mesh.txt
+    Node Sets:
+      bottom: "z < 3.5"
+      top: "z > 13.5"
+  Models:
+    Material Models:
+      Mat:
+        Material Model: PD Solid Elastic + PD Solid Plastic
+        Symmetry: isotropic
+        Young's Modulus: 1000.0
+        Poisson's Ratio: 0.35
+        Yield Stress: 10.0
+    Damage Models:
+      Damage:
+        Damage Model: Critical Energy
+        Critical Value: 1.0e10
+        Compression: full
+        Bond Energy: path
+  Blocks:
+    block_1:
+      Block ID: 1
+      Material Model: Mat
+      Damage Model: Damage
+      Density: 1.0e-3
+      Horizon: 3.015
+  Boundary Conditions:
+    BC_1:
+      Variable: Displacements
+      Node Set: bottom
+      Coordinate: z
+      Value: 0.0
+      Type: Dirichlet
+    BC_2:
+      Variable: Displacements
+      Node Set: top
+      Coordinate: z
+      Value: "0.3*(1-abs(1-2.7*t))"
+      Type: Dirichlet
+  Compute Class Parameters:
+    F:
+      Compute Class: Node_Set_Data
+      Calculation Type: Sum
+      Node Set: top
+      Variable: Forces
+    u:
+      Compute Class: Node_Set_Data
+      Calculation Type: Maximum
+      Node Set: top
+      Variable: Displacements
+  Solver:
+    Initial Time: 0.0
+    Final Time: 0.5
+    Damage Models: true
+    Verlet:
+      Safety Factor: 0.9
+      Numerical Damping: 0.02
+  Outputs:
+    Output1:
+      Output File Type: CSV
+      Output Filename: bar
+      Number of Output Steps: 60
+      Output Variables:
+        F: true
+        u: true

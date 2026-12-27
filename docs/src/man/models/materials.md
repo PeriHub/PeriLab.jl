@@ -57,6 +57,11 @@ using PeriLab, Markdown
 Markdown.parse(PeriLab.parameter_table("PD Solid Plastic"))
 ```
 
+The material yields at the entered von Mises stress, see [the yield value](../../theory/theory_plastic.md#Yield-value-of-the-ordinary-state-based-model).
+
+!!! warning "2D equibiaxial loading"
+    In 2D (plane stress and plane strain) the deviatoric force state does not represent the von Mises stress exactly for every load. Under equibiaxial plane stress the material yields about 22 % above the entered yield stress; under shear and uniaxial load the deviation is at most 5 %. 3D models are not affected.
+
 
 ## Correspondence Elastic
 The [Correspondence Elastic](https://github.com/PeriHub/PeriLab.jl/blob/main/src/Models/Material/Material_Models/Correspondence/Correspondence_Elastic.jl) module calculates the fully anisotropic linear elastic material law. The underlying correspondence theory can be found [here](@ref "Correspondence Peridynamics").

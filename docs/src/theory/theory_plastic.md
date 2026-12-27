@@ -114,6 +114,18 @@ The model requires the following material parameters:
 1. **Shear Modulus** (_G_): Controls elastic shear response and plastic strain increment calculation
 2. **Yield Stress** (σᵧ): Critical stress at which plastic deformation begins
 
+## Yield value of the ordinary state-based model
+
+`PD Solid Plastic` limits the norm of the deviatoric force state $\underline{t}^d$ of a node [LammiC2014](@cite):
+
+$$\frac{1}{2}\sum_j \left(\underline{t}^d_j\right)^2 V_j \leq \psi_0$$
+
+The yield value $\psi_0$ is this norm in a homogeneous shear at the von Mises stress $\sigma_y$. With the influence function $\omega$, the bond length $\xi$ and the weighted volume $m=\sum_j\omega_j\xi_j^2V_j$:
+
+$$\psi_0 = c\,\sigma_y^2\,\frac{\sum_j\omega_j^2\xi_j^2V_j}{m^2}, \qquad c=\frac{5}{2}\text{ (3D)},\quad c=\frac{4}{3}\text{ (2D)}$$
+
+For a full neighborhood and $\omega=1$ this is $25\sigma_y^2/(8\pi\delta^5)$ in 3D, the value of Peridigm, and $8\sigma_y^2/(3\pi\delta^4t)$ in 2D. The sums run over the unbroken bonds, so it also holds for coarse neighborhoods, surfaces and damage; there it deviates from Peridigm.
+
 ## Flaw Function
 
 The yield stress can be spatially reduced using a flaw function:

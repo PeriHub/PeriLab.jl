@@ -48,6 +48,18 @@ Damage Models:
     Bond Deformation: no rotation
 ```
 
+### Bond Energy
+`Bond Energy` selects how the energy of a bond is computed:
+
+| Value | Bond energy | Use |
+|---|---|---|
+| `end point` (default) | half the product of the current force and deformation | elastic materials; exact for proportional loading only |
+| `path` | work of the bond force along the deformation path, integrated from step to step | inelastic materials, unloading |
+
+After yielding, the force no longer grows with the deformation, and `end point` misses part of the work; after unloading, it forgets the dissipated work. `path` counts it. The work is integrated in the frame that rotates with the node if `Bond Deformation: no rotation` is set. Compressed bonds do no work with `Compression: none`; with `Compression: shear` only the part normal to the bond counts.
+
+`path` also changes elastic results: when neighboring bonds break, the force jumps to the remaining bonds, which is not proportional loading. In a correspondence strip with a straight crack, the energy release rate at separation rose from 1.06 to 1.19 (mode I) and from 1.61 to 1.73 (mode II) times the entered value. Keep `end point` for elastic materials and for critical values that were calibrated with it. `path` stores additional bond fields.
+
 ### Only Interblock Bonds
 With `Only Interblock Bonds: true`, Critical Energy evaluates only the bonds between different blocks, with their `Interblock Critical Value` (see [Interblock Damage](#Interblock-Damage), which it needs). Bonds within a block are skipped and never break, and nodes without a bond to another block are skipped entirely. For a delamination along a block interface, this saves most of the damage cost. A high `Critical Value` within the blocks does the same only as long as no bond reaches it; check that before switching, the results differ once such a bond would break.
 

@@ -57,3 +57,41 @@ end
     end
     @test CE.node_rotation(nothing, 1, Val(2)) == one(CE.SMatrix{2,2,Float64})
 end
+
+@testset "Bond Energy: path" begin
+    CE = PeriLab.Solver_Manager.Model_Factory.Damage.Critical_Energy
+    V, M = CE.SVector{2,Float64}, CE.SMatrix{2,2,Float64}
+    I2 = one(M)
+    new_path() = (work = ([[0.0]], [[0.0]]), force = ([[zero(V)]], [[zero(V)]]),
+                  deformation = ([[zero(V)]], [[zero(V)]]))
+    commit!(p) = foreach(x -> x[1][1][1] = x[2][1][1], values(p))
+    work!(p, f, u; R = I2, skipped = false,
+          shear = false) = CE.bond_path_work!(p, 1, 1, R, V(f), V(u), V(1, 0), skipped,
+                                              shear)
+    # proportional loading: equal to the end point value for any number of steps
+    for n in (1, 7)
+        p = new_path()
+        for i in 1:n
+            work!(p, [2.0, 0.6] * i / n, [0.1, 0.05] * i / n)
+            commit!(p)
+        end
+        @test p.work[2][1][1] ≈ 0.25 * (2.0 * 0.1 + 0.6 * 0.05)
+    end
+    # constant force after yielding: elastic triangle + rectangle
+    p = new_path()
+    work!(p, [1.0, 0.0], [0.1, 0.0])
+    commit!(p)
+    @test work!(p, [1.0, 0.0], [0.5, 0.0]) ≈ 0.5 * (0.05 + 0.4)
+    # repeated evaluations of a step (static solver) do not add up
+    @test work!(p, [1.0, 0.0], [0.5, 0.0]) ≈ 0.5 * (0.05 + 0.4)
+    commit!(p)
+    # rigid rotation of the loaded bond does no work
+    R = M(cos(0.4), sin(0.4), -sin(0.4), cos(0.4))
+    @test work!(p, R * V(1.0, 0.0), R * V(0.5, 0.0); R = R) ≈ 0.5 * (0.05 + 0.4)
+    # compression: skipped bonds do no work, shear counts the part normal to the bond
+    p = new_path()
+    @test work!(p, [-1.0, 0.0], [-0.1, 0.0]; skipped = true) == 0.0
+    commit!(p)
+    @test work!(p, [0.0, 0.0], [0.0, 0.0]; skipped = true) == 0.0
+    @test work!(new_path(), [-1.0, 0.4], [-0.1, 0.1]; shear = true) ≈ 0.25 * 0.4 * 0.1
+end
