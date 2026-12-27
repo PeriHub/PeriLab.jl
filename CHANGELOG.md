@@ -22,6 +22,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Correspondence materials keep their stress, strain and plastic strain during solver steps with `Material Models: false`;
+  before, Correspondence Plastic continued from a stress-free state after such a step (not with FEM)
 - PD Solid Plastic (changes the results of this material):
   - unloading follows the elastic slope from the current plastic state instead of jumping back to the elastic line
   - the plastic extension is scaled with the weighted volume, as the elastic part

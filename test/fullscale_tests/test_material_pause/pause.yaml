@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2023 Christian Willberg <christian.willberg@dlr.de>, Jan-Timo Hesse <jan-timo.hesse@dlr.de>
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# mesh written by test_material_pause.jl
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: pause_mesh.txt
+    Node Sets:
+      all: "x > 0"
+  Models:
+    Material Models:
+      Plastic:
+        Material Model: Correspondence Elastic + Correspondence Plastic
+        Symmetry: isotropic plane strain
+        Young's Modulus: 1000.0
+        Poisson's Ratio: 0.3
+        Yield Stress: 10.0
+        Zero Energy Control: Global
+      Elastic:
+        Material Model: PD Solid Elastic
+        Symmetry: isotropic plane strain
+        Young's Modulus: 1000.0
+        Poisson's Ratio: 0.3
+  Blocks:
+    block_1:
+      Block ID: 1
+      Material Model: Plastic
+      Density: 1.0
+      Horizon: 3.015
+    block_2:
+      Block ID: 2
+      Material Model: Elastic
+      Density: 1.0
+      Horizon: 3.015
+  Boundary Conditions:
+    BC_1:
+      Variable: Displacements
+      Node Set: all
+      Coordinate: x
+      Value: "0.03*y*(min(t/0.8, max(1.8-t, 0.8)) + 0.1*max(t-2.0, 0.0))"
+      Type: Dirichlet
+    BC_2:
+      Variable: Displacements
+      Node Set: all
+      Coordinate: y
+      Value: 0.0
+      Type: Dirichlet
+  Multistep Solver:
+    Step 1:
+      Step ID: 1
+      Initial Time: 0.0
+      Final Time: 1.0
+      Material Models: true
+      Calculate Cauchy: true
+      Verlet:
+        Fixed dt: 0.01
+    Step 2:
+      Step ID: 2
+      Initial Time: 1.0
+      Final Time: 2.0
+      Material Models: false
+      Calculate Cauchy: true
+      Verlet:
+        Fixed dt: 0.01
+    Step 3:
+      Step ID: 3
+      Initial Time: 2.0
+      Final Time: 3.0
+      Material Models: true
+      Calculate Cauchy: true
+      Verlet:
+        Fixed dt: 0.01
