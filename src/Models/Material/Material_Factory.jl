@@ -243,6 +243,9 @@ symmetry; they are completed at initialisation.
                                                      default = nothing)
     "Correspondence materials: nodes whose damage index (broken bond volume fraction) is at least this value get an inverse shape tensor of zero, so they carry no correspondence and zero energy forces and move as detached fragments; 1 switches it off. For strongly anisotropic bond criteria that break whole bond directions, where the few remaining bonds no longer determine the deformation gradient. Keep it off for additive manufacturing: inactive neighbors count as broken bonds, so freshly activated nodes would be detached at once"
     detach_damage::Float64 = opt("Detach Damage"; default = 1.0, min = 0, max = 1)
+    "Correspondence materials: nodes whose smallest eigenvalue of the shape tensor drops below this ratio times its initial value get an inverse shape tensor of zero, so they carry no correspondence and zero energy forces and move as detached fragments; 0 switches it off, e.g. 0.02. The few remaining bonds of such a node hardly determine the deformation gradient in one direction, which makes the node so stiff that the time step becomes unstable. Unlike Detach Damage it measures the lost direction, not the amount of damage. Keep it off for additive manufacturing: inactive neighbors count as broken bonds, so the initial value is no measure of the full neighborhood"
+    detach_eigenvalue_ratio::Float64 = opt("Detach Eigenvalue Ratio"; default = 0.0,
+                                           min = 0, max = 1)
     "Uses the bond-associated correspondence formulation, which evaluates the deformation gradient per bond instead of per node"
     bond_associated::Bool = opt("Bond Associated"; default = false)
     "Uses the small-strain tensor instead of the Green-Lagrange strain in correspondence materials"
@@ -255,6 +258,8 @@ end
 function check!(p::MaterialBaseParams, path::String, ctx::ParseContext)
     p.detach_damage > 0 ||
         add_error!(ctx, join_path(path, "Detach Damage"), "must be greater than 0")
+    p.detach_eigenvalue_ratio < 1 ||
+        add_error!(ctx, join_path(path, "Detach Eigenvalue Ratio"), "must be less than 1")
     p.symmetry === nothing && return nothing
     field = Dict(fs.alias => fs.name for fs in parameter_spec(MaterialBaseParams))
     missing_keys = [key

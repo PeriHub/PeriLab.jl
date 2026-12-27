@@ -15,6 +15,8 @@ All notable changes to this project will be documented in this file.
 - Critical Energy: `Only Interblock Bonds` evaluates only the bonds between different blocks (with their Interblock
   Critical Value); bonds within a block are skipped and never break, which saves most of the damage cost when only an
   interface can fail
+- `Detach Eigenvalue Ratio` for correspondence materials: detaches nodes whose remaining bonds leave an ill-conditioned
+  shape tensor, which made explicit runs unstable at crack tips (default 0: off)
 - Critical Energy: `Bond Energy: path` integrates the bond energy along the deformation path, needed for inelastic
   materials (default `end point`: unchanged)
 
