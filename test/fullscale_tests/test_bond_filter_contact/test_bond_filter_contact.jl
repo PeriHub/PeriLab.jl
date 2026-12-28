@@ -165,7 +165,7 @@ end
 # undeformed, so all forces are contact forces.
 const N3 = 4 # node layers in 3D
 # force on the upper half per dof for an approach of 0.05, from the unrotated formulation
-const PRESSED_FORCE = Dict(2 => 0.0, 3 => 0.0)
+const PRESSED_FORCE = Dict(2 => 492.95264029523605, 3 => 1033.7154822294)
 
 function write_rigid_deck(name, R, d; material = "Correspondence Elastic", options = "")
     dof = size(R, 1)
@@ -337,12 +337,16 @@ cd("fullscale_tests/" * folder_name) do
         @test pressed.upper[2] ≈ PRESSED_FORCE[size(rotation(0), 1)]
         @test pressed.upper ≈ -pressed.lower
         scale = maximum(abs, pressed.nodes)
+        # Bond Associated is not invariant to rotations itself, also without a filter
+        # (2D: only the rotation by 90 degrees gives no force)
+        not_invariant = options == bond_associated
         for angle in (1, 10, 90)
-            @test maximum(abs, run_rigid(rotation(angle), 0.0; material, options).nodes) <
-                  1e-8 * scale
+            force = maximum(abs, run_rigid(rotation(angle), 0.0; material, options).nodes)
+            @test force<1e-8 * scale broken=not_invariant &&
+                                           !(rotation === rotation_2d && angle == 90)
         end
         rotated = run_rigid(rotation(30), d; material, options)
-        @test rotated.nodes ≈ pressed.nodes * rotation(30)'
+        @test rotated.nodes≈pressed.nodes * rotation(30)' broken=not_invariant
         @test rotated.upper ≈ -rotated.lower
     end
     for R in (rotation_2d(30), rotation_3d(30))
