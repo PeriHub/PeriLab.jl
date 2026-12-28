@@ -4,8 +4,9 @@
 
 module Shape_Tensor
 
+using LinearAlgebra: Symmetric, eigvals
 using ......Data_Manager
-using ......Helpers: find_active_nodes, get_active_update_nodes
+using ......Helpers: find_active_nodes, get_active_update_nodes, node_tensor, with_dof
 import ..ONLY_FLAGGED_BONDS_CHANGED
 using ......Geometry: compute_shape_tensors!
 export init_model
@@ -53,6 +54,7 @@ function init_model(nodes::AbstractVector{Int64}, p::ShapeTensorParams, pre_calc
                            omega,
                            bond_damage,
                            undeformed_bond)
+    init_minimum_eigenvalue!(shape_tensor, nodes, block)
 end
 
 """
@@ -98,6 +100,7 @@ function compute_model(nodes::AbstractVector{Int64}, p::ShapeTensorParams, pre_c
                            bond_damage,
                            undeformed_bond)
     detach_nodes!(inverse_shape_tensor, nodes, block)
+    detach_ill_conditioned!(inverse_shape_tensor, shape_tensor, nodes, block)
 end
 
 """
@@ -117,6 +120,68 @@ function detach_nodes!(inverse_shape_tensor::NodeTensorField{Float64},
     damage = Data_Manager.get_damage("NP1")
     for iID in nodes
         damage[iID] >= threshold && (inverse_shape_tensor[iID, :, :] .= 0.0)
+    end
+    return nothing
+end
+
+const REFERENCE_EIGENVALUE = "Shape Tensor Initial Minimum Eigenvalue"
+
+function eigenvalue_ratio(block::Int64)::Float64
+    material = Data_Manager.get_block_models(block).material
+    return material === nothing ? 0.0 : material.base.detach_eigenvalue_ratio
+end
+
+function minimum_eigenvalue(shape_tensor, iID::Int64, dof::Val)
+    return minimum(eigvals(Symmetric(node_tensor(shape_tensor, iID, dof))))
+end
+
+"""
+    init_minimum_eigenvalue!(shape_tensor, nodes, block)
+
+Stores the smallest eigenvalue of the initial shape tensor of the `nodes`, the reference of
+`Detach Eigenvalue Ratio`. The models are initialized again for every solver step, so only
+nodes without a value (NaN) are set: a later step would store the damaged shape tensor.
+"""
+function init_minimum_eigenvalue!(shape_tensor::NodeTensorField{Float64},
+                                  nodes::AbstractVector{Int64}, block::Int64)
+    eigenvalue_ratio(block) > 0 || return nothing
+    reference = Data_Manager.create_constant_node_scalar_field(REFERENCE_EIGENVALUE,
+                                                               Float64;
+                                                               default_value = NaN)
+    with_dof() do dof
+        for iID in nodes
+            isnan(reference[iID]) &&
+                (reference[iID] = minimum_eigenvalue(shape_tensor, iID, dof))
+        end
+    end
+    return nothing
+end
+
+"""
+    detach_ill_conditioned!(inverse_shape_tensor, shape_tensor, nodes, block)
+
+Sets the inverse shape tensor of the `nodes` whose smallest eigenvalue of the shape tensor is
+below `Detach Eigenvalue Ratio` of the block material times its initial value to zero, as
+`detach_nodes!`. Off for the default 0. Broken bonds only decrease the eigenvalue, so a
+detached node stays detached.
+"""
+function detach_ill_conditioned!(inverse_shape_tensor::NodeTensorField{Float64},
+                                 shape_tensor::NodeTensorField{Float64},
+                                 nodes::AbstractVector{Int64}, block::Int64)
+    ratio = eigenvalue_ratio(block)
+    ratio > 0 || return nothing
+    reference = Data_Manager.get_field(REFERENCE_EIGENVALUE)::NodeScalarField{Float64}
+    with_dof(dof -> _detach_ill_conditioned!(inverse_shape_tensor, shape_tensor, nodes,
+                                             ratio, reference, dof))
+    return nothing
+end
+
+function _detach_ill_conditioned!(inverse_shape_tensor, shape_tensor, nodes, ratio,
+                                  reference, dof::Val)
+    for iID in nodes
+        if minimum_eigenvalue(shape_tensor, iID, dof) < ratio * reference[iID]
+            @views inverse_shape_tensor[iID, :, :] .= 0.0
+        end
     end
     return nothing
 end

@@ -38,46 +38,51 @@ end
     PeriLab.Solver_Manager.Model_Factory.Material.PD_Solid_Plastic.init_model(Vector{Int64}(1:nodes),
                                                                               material.model,
                                                                               material, 1)
-    yield = PeriLab.Data_Manager.get_field("Yield Value")
+    # a solver step without material models keeps the plastic state (NP1 starts as a copy of N)
+    PeriLab.Data_Manager.create_constant_node_scalar_field("Active", Bool;
+                                                           default_value = true)
+    PeriLab.Data_Manager.get_field("Lambda Plastic", "NP1") .= 0.3
+    PeriLab.Data_Manager.get_field("Deviatoric Plastic Extension State", "NP1")[1] .= 0.2
+    for _ in 1:3
+        PeriLab.Data_Manager.switch_NP1_to_N()
+    end
+    @test PeriLab.Data_Manager.get_field("Lambda Plastic", "N") == [0.3, 0.3]
+    @test PeriLab.Data_Manager.get_field("Deviatoric Plastic Extension State", "N")[1] ==
+          [0.2]
 
-    @test isapprox(yield[1], 25 * 5.3 * 5.3 / (8 * pi * 3^5))
-    @test isapprox(yield[2], 25 * 5.3 * 5.3 / (8 * pi * 2^5))
-
-    PeriLab.Data_Manager.set_dof(2)
-    material = typed_block_material(Dict("Material Model" => "PD Solid Plastic",
-                                         "Bulk Modulus" => 1.0, "Shear Modulus" => 1.0,
-                                         "Yield Stress" => 2.2,
-                                         "Symmetry" => "plane stress"))
-    PeriLab.Solver_Manager.Model_Factory.Material.PD_Solid_Plastic.init_model(Vector{Int64}(1:nodes),
-                                                                              material.model,
-                                                                              material, 1)
-    yield = PeriLab.Data_Manager.get_field("Yield Value")
-
-    @test isapprox(yield[1], 225 * 2.2 * 2.2 / (24 * pi * 3^4))
-    @test isapprox(yield[2], 225 * 2.2 * 2.2 / (24 * pi * 2^4))
+    PSP = PeriLab.Solver_Manager.Model_Factory.Material.PD_Solid_Plastic
+    # full neighborhood, omega = 1: sum(xi^2 V) = 4 pi delta^5/5 (3D) and pi delta^4 t/2 (2D)
+    for δ in (3.0, 2.0)
+        m = 4 * pi * δ^5 / 5
+        @test PSP.yield_value(5.3, m, m, "3D") ≈ 25 * 5.3^2 / (8 * pi * δ^5)
+        for t in (1.0, 0.25), symmetry in ("plane stress", "plane strain")
+            m = pi * δ^4 * t / 2
+            @test PSP.yield_value(2.2, m, m, symmetry) ≈ 8 * 2.2^2 / (3 * pi * δ^4 * t)
+        end
+    end
 end
 
-@testset "ut_plastic" begin
-    nodes = [1, 2]
-    td_norm = [2.0, 2.0]
-    yield_value = [1.0, 1.0]
-    lambdaNP1 = [4.0, 4.0]
-    alpha = 1.0
-    omega = [[1.0, 1.0], [2.0, 2.0]]
-    bond_damage = [[0.0, 0.0], [0.0, 0.0]]
-    deviatoric_plastic_extension_state = [[0.0, 0.0], [0.0, 0.0]]
-    bond_force_deviatoric = [[0.0, 0.0], [0.0, 0.0]]
-
-    (bond_force_deviatoric,
-     deviatoric_plastic_extension_state) = PeriLab.Solver_Manager.Model_Factory.Material.PD_Solid_Plastic.plastic(nodes,
-                                                                                                                  td_norm,
-                                                                                                                  yield_value,
-                                                                                                                  lambdaNP1,
-                                                                                                                  alpha,
-                                                                                                                  bond_field(omega),
-                                                                                                                  bond_field(bond_damage),
-                                                                                                                  bond_field(deviatoric_plastic_extension_state),
-                                                                                                                  bond_field(bond_force_deviatoric))
-    @test bond_force_deviatoric == [[0.0, 0.0], [0.0, 0.0]]
-    @test deviatoric_plastic_extension_state == [[0.0, 0.0], [0.0, 0.0]]
+@testset "plastic! loads, unloads and reloads" begin
+    PSP = PeriLab.Solver_Manager.Model_Factory.Material.PD_Solid_Plastic
+    volume, neighbors, ones2 = [1.0, 1.0, 1.0], [2, 3], [1.0, 1.0]
+    alpha, yield = 2.0, 0.25       # norm of the force state limited to sqrt(0.5)
+    plastic = [0.0, 0.0]
+    step!(e) = (f = alpha .* [e, -e];
+                PSP.plastic!(f, plastic, ones2, ones2, volume, neighbors, alpha, yield);
+                f[1])
+    @test step!(0.1) ≈ 0.2         # elastic
+    @test plastic == [0.0, 0.0]
+    @test step!(1.0) ≈ 0.5         # yielding: alpha*(e - ep) = 0.5
+    @test plastic ≈ [0.75, -0.75]
+    @test step!(1.0) ≈ 0.5         # the same deformation again changes nothing
+    @test plastic ≈ [0.75, -0.75]
+    @test step!(0.9) ≈ 0.3         # unloading starts at the yield value
+    @test step!(0.75)≈0.0 atol=1e-14
+    @test step!(0.0) ≈ -0.5        # yields in the other direction
+    @test plastic ≈ [0.25, -0.25]
+    # broken bond: no force, no plastic flow
+    plastic .= [0.75, -0.75]
+    f = [alpha * 1.0, 0.0]
+    PSP.plastic!(f, plastic, ones2, [1.0, 0.0], volume, neighbors, alpha, yield)
+    @test f ≈ [0.5, 0.0] && plastic[2] == -0.75
 end

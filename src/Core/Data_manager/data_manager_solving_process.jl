@@ -8,6 +8,7 @@ export set_NP1_to_N
 export switch_bonds!
 export track_bond_damage_N
 export set_np1_start
+export hold_np1
 function switch_bonds!(field_N::BondField{E}, field_NP1::BondField{E}) where {E}
     copyto!(flatview(field_N), flatview(field_NP1))
 end
@@ -37,6 +38,22 @@ every node it reads, e.g. the deformed bond geometry; skips the refill).
 function set_np1_start(name::String, mode::Symbol)
     mode in (:fill, :copy, :keep) || @abort "Unknown NP1 start mode $mode for $name."
     data["NP1 Start"][name] = mode
+    return nothing
+end
+
+"""
+    hold_np1(names, hold::Bool)
+
+At the start of a solver step: with `hold` the fields `names` keep their state during the
+step (no model writes them), else NP1 starts with the fill value again. NP1 was already
+started for the previous solver step, so it is started anew. Unknown fields are skipped.
+"""
+function hold_np1(names, hold::Bool)
+    for name in names
+        set_np1_start(name, hold ? :copy : :fill)
+        haskey(data["NP1_to_N"], name) && has_key("Active") &&
+            _start_np1!(name, data["NP1_to_N"][name], _get_field("Active")::Vector{Bool})
+    end
     return nothing
 end
 

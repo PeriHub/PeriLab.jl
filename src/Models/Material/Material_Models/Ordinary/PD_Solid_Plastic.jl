@@ -9,8 +9,8 @@ using TimerOutputs: @timeit
 using ......Data_Manager
 using ......ParameterSpec: @params, Dependent, register_material
 using ......PeriLabExceptions: @abort
-using ......Helpers: add_in_place!, mul_in_place!, sub_in_place!
-using ......ParameterSpec: value, Table1D
+using ......Helpers: add_in_place!
+using ......ParameterSpec: value
 using ..Ordinary: calculate_symmetry_params, get_bond_forces!
 
 export fe_support
@@ -54,35 +54,33 @@ Initializes the material model.
 """
 function init_model(nodes::AbstractVector{Int64}, p::PDSolidPlasticParams, material,
                     block::Int64)
-    horizon = Data_Manager.get_field("Horizon")
-    yield = Data_Manager.create_constant_node_scalar_field("Yield Value", Float64)
-    set_yield_value!(yield, nodes, p.yield_stress, material.symmetry, horizon)
-
-    Data_Manager.create_constant_bond_scalar_state("Deviatoric Plastic Extension State",
-                                                   Float64)
+    Data_Manager.create_constant_node_scalar_field("Yield Value", Float64)
+    # zero without PD Solid Elastic: then there are no forces to limit
+    Data_Manager.create_constant_node_scalar_field("Weighted Volume", Float64)
+    # N and NP1: nodes with new damage and the iterations of the static solver evaluate a step more than once
+    Data_Manager.create_bond_scalar_state("Deviatoric Plastic Extension State", Float64)
     Data_Manager.create_node_scalar_field("Lambda Plastic", Float64)
+    # solver steps without material models must not lose the plastic state
+    Data_Manager.set_np1_start("Deviatoric Plastic Extension State", :copy)
+    Data_Manager.set_np1_start("Lambda Plastic", :copy)
     Data_Manager.create_constant_node_scalar_field("TD Norm", Float64)
     Data_Manager.create_constant_bond_scalar_state("Bond Forces Deviatoric", Float64)
     Data_Manager.create_constant_bond_scalar_state("Bond Forces Isotropic", Float64)
 end
 
-"Yield value per node from the (possibly field dependent) yield stress."
-function set_yield_value!(yield, nodes::AbstractVector{Int64}, yield_stress,
-                          symmetry::String,
-                          horizon)
-    if symmetry == "3D"
-        for iID in nodes
-            ys = value(yield_stress, iID)
-            yield[iID] = 25 * ys * ys / (8 * pi * horizon[iID]^5)
-        end
-    else
-        thickness::Float64 = 1 # is a placeholder
-        for iID in nodes
-            ys = value(yield_stress, iID)
-            yield[iID] = 225 * ys * ys / (24 * thickness * pi * horizon[iID]^4)
-        end
-    end
-    return yield
+"""
+    yield_value(yield_stress, weighted_volume, squared_influence, symmetry)
+
+Half the squared norm of the deviatoric force state of a homogeneous shear at the von Mises stress
+`yield_stress`. With t = alpha*omega*e/m (alpha = 15 G in 3D, 8 G in 2D) this is
+5/2 (3D) or 4/3 (2D) * yield_stress^2 * sum(omega^2 xi^2 V)/m^2. For a full neighborhood with
+omega = 1 it is 25/(8 pi delta^5) (3D, Mitchell 2011) and 8/(3 pi delta^4 t) (2D); written with the
+weighted volume m it also holds for the thickness t, coarse neighborhoods, surfaces and damage.
+"""
+function yield_value(yield_stress::Float64, weighted_volume::Float64,
+                     squared_influence::Float64, symmetry::String)
+    factor = symmetry == "3D" ? 5 / 2 : 4 / 3
+    return factor * yield_stress^2 * squared_influence / weighted_volume^2
 end
 
 """
@@ -121,57 +119,50 @@ function compute_model(nodes::AbstractVector{Int64},
                        block::Int64,
                        time::Float64,
                        dt::Float64)
-    volume = Data_Manager.get_field("Volume")
-    nlist = Data_Manager.get_nlist()
+    volume = Data_Manager.get_field("Volume")::NodeScalarField{Float64}
+    nlist = Data_Manager.get_nlist()::BondScalarState{Int64}
     symmetry::String = material.symmetry
     deformed_bond = Data_Manager.get_field("Deformed Bond Geometry", "NP1")
     deformed_bond_length = Data_Manager.get_field("Deformed Bond Length", "NP1")
-    omega = Data_Manager.get_field("Influence Function")
-    bond_damage = Data_Manager.get_bond_damage("NP1")
+    bond_length = Data_Manager.get_field("Bond Length")::BondScalarState{Float64}
+    omega = Data_Manager.get_field("Influence Function")::BondScalarState{Float64}
+    bond_damage = Data_Manager.get_bond_damage("NP1")::BondScalarState{Float64}
     bond_force = Data_Manager.get_field("Bond Forces")
     temp = Data_Manager.get_field("Temporary Bond Field")
-    shear_modulus = material.moduli.shear_modulus
-    bulk_modulus = material.moduli.bulk_modulus
-    bond_force_deviatoric_part = Data_Manager.get_field("Bond Forces Deviatoric")
-    bond_force_isotropic_part = Data_Manager.get_field("Bond Forces Isotropic")
-    deviatoric_plastic_extension_state = Data_Manager.get_field("Deviatoric Plastic Extension State")
-    yield_value = Data_Manager.get_field("Yield Value")
-    td_norm = Data_Manager.get_field("TD Norm")
-    lambdaN = Data_Manager.get_field("Lambda Plastic", "N")
-    lambdaNP1 = Data_Manager.get_field("Lambda Plastic", "NP1")
+    deviatoric = Data_Manager.get_field("Bond Forces Deviatoric")::BondScalarState{Float64}
+    isotropic = Data_Manager.get_field("Bond Forces Isotropic")::BondScalarState{Float64}
+    plasticN = Data_Manager.get_field("Deviatoric Plastic Extension State",
+                                      "N")::BondScalarState{Float64}
+    plasticNP1 = Data_Manager.get_field("Deviatoric Plastic Extension State",
+                                        "NP1")::BondScalarState{Float64}
+    yield = Data_Manager.get_field("Yield Value")::NodeScalarField{Float64}
+    td_norm = Data_Manager.get_field("TD Norm")::NodeScalarField{Float64}
+    lambdaN = Data_Manager.get_field("Lambda Plastic", "N")::NodeScalarField{Float64}
+    lambdaNP1 = Data_Manager.get_field("Lambda Plastic", "NP1")::NodeScalarField{Float64}
+    weighted_volume = Data_Manager.get_field("Weighted Volume")::NodeScalarField{Float64}
 
-    if p.yield_stress isa Table1D
-        set_yield_value!(yield_value, nodes, p.yield_stress, symmetry,
-                         Data_Manager.get_field("Horizon"))
+    @timeit "plastic" for iID in nodes
+        lambdaNP1[iID] = lambdaN[iID]
+        plasticNP1[iID] .= plasticN[iID]
+        m = weighted_volume[iID]
+        m == 0 && continue
+        alpha = first(calculate_symmetry_params(symmetry,
+                                                node_value(material.moduli.shear_modulus,
+                                                           iID),
+                                                node_value(material.moduli.bulk_modulus,
+                                                           iID))) / m
+        squared_influence = 0.0
+        @inbounds for jID in eachindex(nlist[iID])
+            squared_influence += (omega[iID][jID] * bond_damage[iID][jID] *
+                                  bond_length[iID][jID])^2 * volume[nlist[iID][jID]]
+        end
+        yield[iID] = yield_value(value(p.yield_stress, iID), m, squared_influence, symmetry)
+        td_norm[iID],
+        delta_lambda = plastic!(deviatoric[iID], plasticNP1[iID], omega[iID],
+                                bond_damage[iID], volume, nlist[iID], alpha, yield[iID])
+        lambdaNP1[iID] += delta_lambda
     end
-
-    @timeit "calculate_symmetry_params" alpha, gamma,
-                                        kappa=calculate_symmetry_params(symmetry,
-                                                                        shear_modulus,
-                                                                        bulk_modulus)
-    @timeit "compute_deviatoric_force_state_norm" compute_deviatoric_force_state_norm!(td_norm,
-                                                                                       nodes,
-                                                                                       nlist,
-                                                                                       alpha,
-                                                                                       bond_force_deviatoric_part,
-                                                                                       bond_damage,
-                                                                                       omega,
-                                                                                       volume,
-                                                                                       deviatoric_plastic_extension_state,
-                                                                                       temp)
-    lambdaNP1 = copy(lambdaN)
-
-    @timeit "plastic" bond_force_deviatoric_part,
-                      deviatoric_plastic_extension_state=plastic(nodes,
-                                                                 td_norm,
-                                                                 yield_value,
-                                                                 lambdaNP1,
-                                                                 alpha,
-                                                                 omega,
-                                                                 bond_damage,
-                                                                 deviatoric_plastic_extension_state,
-                                                                 bond_force_deviatoric_part)
-    add_in_place!(temp, bond_force_deviatoric_part, bond_force_isotropic_part, nodes)
+    add_in_place!(temp, deviatoric, isotropic, nodes)
     @timeit "get_bond_forces" get_bond_forces!(nodes,
                                                temp,
                                                deformed_bond,
@@ -179,147 +170,41 @@ function compute_model(nodes::AbstractVector{Int64},
                                                bond_force,
                                                temp)
 end
+@inline node_value(x::Float64, ::Int64) = x
+@inline node_value(x::AbstractVector{Float64}, iID::Int64) = x[iID]
 
 """
-    compute_deviatoric_force_state_norm(nodes::AbstractVector{Int64},
-                                        nlist::SubArray,
-                                        alpha::Float64,
-                                        bond_force_deviatoric::SubArray,
-                                        bond_damage::SubArray,
-                                        omega::SubArray,
-                                        volume::SubArray,
-                                        deviatoric_plastic_extension_state)
+    plastic!(force, plastic, omega, damage, volume, neighbors, alpha, yield)
 
-Compute the norm of the deviatoric force state for each node.
+Return mapping of one node. `force` holds the deviatoric force state of the total deviatoric
+extension; the part of the plastic extension `plastic` (step N) is removed from it (also below
+the yield value, i.e. during unloading) and the rest is scaled back to the yield value.
 
 # Arguments
-- `nodes::AbstractVector{Int64}`: Vector of node indices or a subarray representing the indices of the nodes.
-- `nlist::SubArray`: Subarray representing the neighbor list for each node.
-- `alpha::Float64`: Alpha parameter.
-- `bond_force_deviatoric::SubArray`: Subarray representing the deviatoric bond forces.
-- `bond_damage::SubArray`: Subarray representing the bond damage.
-- `omega::SubArray`: Subarray representing the weights for each bond.
-- `volume::SubArray`: Subarray representing the volume for each node.
-- `deviatoric_plastic_extension_state`: Deviatoric plastic extension state.
-
+- `force`: deviatoric bond forces, updated
+- `plastic`: deviatoric plastic extension, updated
+- `omega`, `damage`: influence function and bond damage of the bonds
+- `volume`, `neighbors`: volumes of all nodes, neighbors of the node
+- `alpha::Float64`: stiffness of the deviatoric force state, including 1/weighted volume
+- `yield::Float64`: yield value
 # Returns
-- `td_norm::Vector{Float64}`: Vector containing the norm of the deviatoric force state for each node.
+- norm of the trial force state and increment of the plastic multiplier
 """
-
-function compute_deviatoric_force_state_norm!(td_norm::Vector{Float64},
-                                              nodes::AbstractVector{Int64},
-                                              nlist::BondScalarState{Int64},
-                                              alpha::Float64,
-                                              bond_force_deviatoric::BondScalarState{Float64},
-                                              bond_damage::BondScalarState{Float64},
-                                              omega::BondScalarState{Float64},
-                                              volume::NodeScalarField{Float64},
-                                              deviatoric_plastic_extension_state::BondScalarState{Float64},
-                                              temp_field::BondScalarState{Float64})
-    mul_in_place!(temp_field, bond_damage, omega, alpha)
-    mul_in_place!(temp_field, temp_field, deviatoric_plastic_extension_state)
-    sub_in_place!(temp_field, bond_force_deviatoric, temp_field)
-    mul_in_place!(temp_field, temp_field, temp_field)
-    for iID in nodes
-        @views td_norm[iID] = sqrt(sum(temp_field[iID] .* volume[nlist[iID]]))
+function plastic!(force, plastic, omega, damage, volume, neighbors, alpha::Float64,
+                  yield::Float64)
+    norm2 = 0.0
+    @inbounds for jID in eachindex(neighbors)
+        force[jID] -= alpha * omega[jID] * damage[jID] * plastic[jID]
+        norm2 += force[jID]^2 * volume[neighbors[jID]]
     end
+    norm2 / 2 <= yield && return sqrt(norm2), 0.0
+    scale = sqrt(2 * yield / norm2)
+    delta_lambda = (1 / scale - 1) / alpha
+    @inbounds for jID in eachindex(neighbors)
+        force[jID] *= scale
+        plastic[jID] += force[jID] * delta_lambda
+    end
+    return sqrt(norm2), delta_lambda
 end
 
-function compute_deviatoric_force_state_norm!(td_norm::Vector{Float64},
-                                              nodes::AbstractVector{Int64},
-                                              nlist::BondScalarState{Int64},
-                                              alpha::Vector{Float64},
-                                              bond_force_deviatoric::BondScalarState{Float64},
-                                              bond_damage::BondScalarState{Float64},
-                                              omega::BondScalarState{Float64},
-                                              volume::NodeScalarField{Float64},
-                                              deviatoric_plastic_extension_state::BondScalarState{Float64},
-                                              temp_field::BondScalarState{Float64})
-    mul_in_place!(temp_field, bond_damage, omega)
-    mul_in_place!(temp_field, temp_field, alpha)
-    mul_in_place!(temp_field, temp_field, deviatoric_plastic_extension_state)
-    sub_in_place!(temp_field, bond_force_deviatoric, temp_field)
-    mul_in_place!(temp_field, temp_field, temp_field)
-    for iID in nodes
-        @views td_norm[iID] = sqrt(sum(temp_field[iID] .* volume[nlist[iID]]))
-    end
-end
-
-"""
-    plastic(nodes::AbstractVector{Int64},
-            td_norm::Vector{Float64},
-            yield_value::Vector{Float64},
-            lambdaNP1::Vector{Float64},
-            alpha::Float64,
-            omega::SubArray,
-            bond_damage::SubArray,
-            deviatoric_plastic_extension_state::SubArray,
-            bond_force_deviatoric::SubArray)
-
-Update the plastic state based on the deviatoric force norm.
-
-# Arguments
-- `nodes::AbstractVector{Int64}`: Vector of node indices or a subarray representing the indices of the nodes.
-- `td_norm::Vector{Float64}`: Vector containing the norm of the deviatoric force state for each node.
-- `yield_value::Vector{Float64}`: Vector containing the yield values for each node.
-- `lambdaNP1::Vector{Float64}`: Vector containing the plastic multipliers for each node.
-- `alpha::Float64`: Alpha parameter.
-- `omega::SubArray`: Subarray representing the weights for each bond.
-- `bond_damage::SubArray`: Subarray representing the bond damage.
-- `deviatoric_plastic_extension_state::SubArray`: Subarray representing the deviatoric plastic extension state.
-- `bond_force_deviatoric::SubArray`: Subarray representing the deviatoric bond forces.
-
-# Returns
-- `bond_force_deviatoric::SubArray`: Updated deviatoric bond forces.
-- `deviatoric_plastic_extension_state::SubArray`: Updated deviatoric plastic extension state.
-"""
-
-function plastic(nodes::AbstractVector{Int64},
-                 td_norm::Vector{Float64},
-                 yield_value::Vector{Float64},
-                 lambdaNP1::AbstractVector{Float64},
-                 alpha::Float64,
-                 omega::BondScalarState{Float64},
-                 bond_damage::BondScalarState{Float64},
-                 deviatoric_plastic_extension_state::BondScalarState{Float64},
-                 bond_force_deviatoric::BondScalarState{Float64})
-    for iID in nodes
-        if td_norm[iID] * td_norm[iID] / 2 - yield_value[iID] < 0
-            continue
-        end
-        delta_lambda = (td_norm[iID] / sqrt(2.0 * yield_value[iID]) - 1.0) / alpha
-        lambdaNP1[iID] += delta_lambda
-        td_trial = bond_force_deviatoric[iID] -
-                   alpha .* bond_damage[iID] .* omega[iID] .*
-                   deviatoric_plastic_extension_state[iID]
-        bond_force_deviatoric[iID] = sqrt(2.0 * yield_value[iID]) * td_trial ./ td_norm[iID]
-        deviatoric_plastic_extension_state[iID] += bond_force_deviatoric[iID] .*
-                                                   delta_lambda
-    end
-    return bond_force_deviatoric, deviatoric_plastic_extension_state
-end
-function plastic(nodes::AbstractVector{Int64},
-                 td_norm::Vector{Float64},
-                 yield_value::Vector{Float64},
-                 lambdaNP1::AbstractVector{Float64},
-                 alpha::Vector{Float64},
-                 omega::BondScalarState{Float64},
-                 bond_damage::BondScalarState{Float64},
-                 deviatoric_plastic_extension_state::BondScalarState{Float64},
-                 bond_force_deviatoric::BondScalarState{Float64})
-    for iID in nodes
-        if td_norm[iID] * td_norm[iID] / 2 - yield_value[iID] < 0
-            continue
-        end
-        delta_lambda = (td_norm[iID] / sqrt(2.0 * yield_value[iID]) - 1.0) / alpha[iID]
-        lambdaNP1[iID] += delta_lambda
-        td_trial = bond_force_deviatoric[iID] -
-                   alpha[iID] .* bond_damage[iID] .* omega[iID] .*
-                   deviatoric_plastic_extension_state[iID]
-        bond_force_deviatoric[iID] = sqrt(2.0 * yield_value[iID]) * td_trial ./ td_norm[iID]
-        deviatoric_plastic_extension_state[iID] += bond_force_deviatoric[iID] .*
-                                                   delta_lambda
-    end
-    return bond_force_deviatoric, deviatoric_plastic_extension_state
-end
 end

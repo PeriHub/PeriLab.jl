@@ -30,9 +30,11 @@ If the bond energy is greater than or equal to the critical energy value, then t
 
 $$w_{crit} \leq w_{bond}$$
 
-Following [FosterJT2011](@cite) the critical bond energy can be defined as:
+By default the integral is approximated by its value for proportional loading, half the product of the current force and relative displacement. `Bond Energy: path` integrates it over the time steps with the trapezoidal rule, see [Bond Energy](../man/models/damage.md#Bond-Energy).
 
-$$w_{crit} = \frac{4G_{0C}}{\pi\delta^4}$$
+[FosterJT2011](@cite) give the critical energy of a bond pair as $4G_{0C}/(\pi\delta^4)$. PeriLab compares the energy of a half bond (the share of one node), $w_{bond}/2$, with half of this value:
+
+$$w_{crit} = \frac{2G_{0C}}{\pi\delta^4} \quad \text{(3D)}, \qquad w_{crit} = \frac{3G_{0C}}{4\delta^3 t} \quad \text{(2D, thickness } t \text{)}$$
 
 !!! info "Direction"
     Because the bond energy potential can be different in $ij$ compared to $ji$, the stiffness matrix can become unsymmetric. This is a difference to the critical stretch model. However, the critical stretch varies this might occur as well.

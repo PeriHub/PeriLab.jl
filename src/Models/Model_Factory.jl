@@ -75,6 +75,13 @@ function local_damping_symmetry(block::Int64)
     return material === nothing ? "3D" : material.symmetry
 end
 
+# N state the material models continue from (e.g. σ_NP1 = σ_N + C Δε); kept during solver
+# steps without material models. Not `:copy` in every step: the stresses of ordinary materials
+# are added to an NP1 state of zero.
+const MATERIAL_HISTORY = ("Cauchy Stress", "Strain", "Plastic Strain", "Bond Cauchy Stress",
+                          "Bond Strain", "Plastic Bond Strain", "Internal energy",
+                          "Dissipated inelastic energy", "Stretch", "defGrad")
+
 """
 	init_models(input::PeriLabInput, block_nodes::Dict{Int64,Vector{Int64}}, models::Vector{String}, all_models::Vector{String}, calculation::CalculationOptions, synchronise_field)
 
@@ -182,6 +189,11 @@ function init_models(input::PeriLabInput,
     if calculation.von_mises
         Data_Manager.create_node_scalar_field("von Mises Stress", Float64)
     end
+
+    # FEM adds its nodal stresses and strains to NP1 in every step, so they must start at zero
+    # ponytail: with FEM a pause still loses the history; hold it per block if that is needed
+    Data_Manager.hold_np1(MATERIAL_HISTORY,
+                          !("Material" in models) && !Data_Manager.fem_active())
 
     check_contact(input.contact)
     @info "Finalize Init Models"
