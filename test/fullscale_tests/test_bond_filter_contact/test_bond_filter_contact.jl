@@ -329,10 +329,9 @@ cd("fullscale_tests/" * folder_name) do
     end
     bond_associated = "        Bond Associated: true\n"
     for (material, options) in (("Correspondence Elastic", ""),
-             ("Correspondence Elastic", bond_associated),
-             ("Bond-based Elastic", ""), ("PD Solid Elastic", "")),
+        ("Correspondence Elastic", bond_associated),
+        ("Bond-based Elastic", ""), ("PD Solid Elastic", "")),
         rotation in (rotation_2d, rotation_3d)
-
         pressed = run_rigid(rotation(0), d; material, options)
         @test pressed.upper[2] ≈ PRESSED_FORCE[size(rotation(0), 1)]
         @test pressed.upper ≈ -pressed.lower
@@ -343,7 +342,7 @@ cd("fullscale_tests/" * folder_name) do
         for angle in (1, 10, 90)
             force = maximum(abs, run_rigid(rotation(angle), 0.0; material, options).nodes)
             @test force<1e-8 * scale broken=not_invariant &&
-                                           !(rotation === rotation_2d && angle == 90)
+                                            !(rotation === rotation_2d && angle == 90)
         end
         rotated = run_rigid(rotation(30), d; material, options)
         @test rotated.nodes≈pressed.nodes * rotation(30)' broken=not_invariant
