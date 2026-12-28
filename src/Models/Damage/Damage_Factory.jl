@@ -5,10 +5,11 @@
 module Damage
 
 using TimerOutputs: @timeit
-using LinearAlgebra: dot, svd, det
+using LinearAlgebra: dot
 using StaticArrays: SMatrix
 using Polyester: @batch
 using ....Data_Manager
+using ....Geometry: polar_rotation, node_rotation
 using ....PeriLabExceptions: @abort
 using ....ModuleLoader: find_registered_modules
 using .....ParameterSpec: @params, Dependent, Constant, register_base!, ParseContext,
@@ -203,30 +204,6 @@ const BOND_DEFORMATION_MODES = ["full", "no rotation"]
 
 "Part of `v` normal to the unit vector `n`."
 transverse(v, n) = v - dot(v, n) * n
-
-"""
-    polar_rotation(F)
-
-Rotation R of the polar decomposition F = R U. 2D: closed form; 3D: from the SVD. A singular or
-reflected F (e.g. a node without neighbors) gives the identity.
-"""
-function polar_rotation(F::SMatrix{2,2,Float64})
-    a, b = F[1, 1] + F[2, 2], F[2, 1] - F[1, 2]
-    r = hypot(a, b)
-    r > 0 || return one(F)
-    c, s = a / r, b / r
-    return SMatrix{2,2,Float64}(c, s, -s, c)
-end
-function polar_rotation(F::SMatrix{3,3,Float64})
-    (all(isfinite, F) && det(F) > 0) || return one(F)
-    f = svd(F)
-    return SMatrix{3,3,Float64}(f.U * f.Vt)
-end
-
-# rotation of node iID to remove from its bonds: the identity without a deformation gradient
-node_rotation(::Nothing, iID, ::Val{D}) where {D} = one(SMatrix{D,D,Float64})
-# explicit indices: inside @batch F is a PtrArray, whose view gives wrong SMatrix entries
-node_rotation(F, iID, ::Val{D}) where {D} = polar_rotation(node_tensor(F, iID, Val(D)))
 
 for file in find_registered_modules(@__DIR__, "register_damage")
     include(file)

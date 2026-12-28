@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 module Geometry
-using LinearAlgebra: mul!, norm
+using LinearAlgebra: mul!, norm, svd, det
 using StaticArrays
 using Rotations
 using Polyester: @batch
@@ -374,6 +374,30 @@ function compute_linear_strain!(nodes::AbstractVector{Int64},
         end
     end
 end
+
+"""
+    polar_rotation(F)
+
+Rotation R of the polar decomposition F = R U. 2D: closed form; 3D: from the SVD. A singular or
+reflected F (e.g. a node without neighbors) gives the identity.
+"""
+function polar_rotation(F::SMatrix{2,2,Float64})
+    a, b = F[1, 1] + F[2, 2], F[2, 1] - F[1, 2]
+    r = hypot(a, b)
+    r > 0 || return one(F)
+    c, s = a / r, b / r
+    return SMatrix{2,2,Float64}(c, s, -s, c)
+end
+function polar_rotation(F::SMatrix{3,3,Float64})
+    (all(isfinite, F) && det(F) > 0) || return one(F)
+    f = svd(F)
+    return SMatrix{3,3,Float64}(f.U * f.Vt)
+end
+
+# rotation of node iID to remove from its bonds: the identity without a deformation gradient
+node_rotation(::Nothing, iID, ::Val{D}) where {D} = one(SMatrix{D,D,Float64})
+# explicit indices: inside @batch F is a PtrArray, whose view gives wrong SMatrix entries
+node_rotation(F, iID, ::Val{D}) where {D} = polar_rotation(node_tensor(F, iID, Val(D)))
 
 """
 	function rotation_tensor(angles::Vector{Float64})

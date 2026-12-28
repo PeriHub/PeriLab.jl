@@ -16,6 +16,12 @@ All notable changes to this project will be documented in this file.
   Critical Value); bonds within a block are skipped and never break, which saves most of the damage cost when only an
   interface can fail
 
+### Fixed
+
+- Bond filters with `Allow Contact`: the contact normal rotates with the nodes, so that rotating or bending a cracked
+  part no longer pushes the crack faces apart. Results of models with such a filter change; the `Deformation Gradient`
+  is now computed for all material models in them
+
 ## [3.1.3] - 2026-12-22
 
 ### Added

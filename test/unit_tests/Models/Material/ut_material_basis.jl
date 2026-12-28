@@ -216,3 +216,38 @@ end
     @test MB.local_damping_stability(1:3, params, 0.1) ≈
           0.3 * 8.0 * k * 1.0 * 0.1 / (2.0 * 2.0)
 end
+
+@testset "ut_contact_forces" begin
+    # one contact bond along y, closed by 0.1 in the frame rotated by R
+    SM = PeriLab.Data_Manager.SMatrix{2,2,Float64}
+    R = SM(cosd(30), sind(30), -sind(30), cosd(30))
+    bond(v) = bond_field([[collect(v)], [-collect(v)]])
+    volume = [2.0, 3.0]
+    function forces(F1, F2)
+        F = zeros(2, 2, 2)
+        F[1, :, :] = F1
+        F[2, :, :] = F2
+        force_densities = zeros(2, 2)
+        PeriLab.Solver_Manager.Material_Basis.contact_forces!(force_densities, 1:2,
+                                                              bond_field([[2], [1]]),
+                                                              [[1], [1]], volume,
+                                                              bond([0.0, 1.0]),
+                                                              bond(R * [0.0, 0.9]),
+                                                              bond_field([[1.0], [1.0]]),
+                                                              bond([0.0, 1.0]),
+                                                              [[5.0], [5.0]], F)
+        return force_densities .* volume
+    end
+    both = forces(R, R)
+    @test both[2, :] ≈ R * [0.0, 2 * 5.0 * 0.1 * 2.0 * 3.0]
+    # action = reaction, also if both ends rotate differently
+    @test both[1, :] ≈ -both[2, :]
+    curved = forces(R, one(SM))
+    @test curved[1, :] ≈ -curved[2, :]
+    # an end without a valid F is skipped, the other one still pushes
+    for F in (zero(SM), fill(NaN, 2, 2), fill(Inf, 2, 2), [1.0 0.0; 0.0 -1.0])
+        @test forces(F, R) ≈ both / 2
+        @test forces(R, F) ≈ both / 2
+        @test iszero(forces(F, F))
+    end
+end

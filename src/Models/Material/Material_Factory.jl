@@ -805,6 +805,12 @@ function init_contact_stiffness(nodes::AbstractVector{Int64}, material)
                                                      dof, iID)
         end
     end
+    # zero for a node whose intact bonds do not span all directions, see `invert`
+    inverse_shape_tensor = Data_Manager.get_field("Inverse Shape Tensor")
+    loose = count(iID -> !isempty(nlist_filtered_ids[iID]) &&
+                         iszero(@view(inverse_shape_tensor[iID, :, :])), nodes)
+    loose > 0 &&
+        @warn "Allow Contact: $loose nodes with contact bonds have too few intact bonds for a rotation (e.g. a 3D mesh with one layer of nodes); the contact is not evaluated at these nodes, only at the other end of their contact bonds."
 end
 
 """
@@ -951,7 +957,8 @@ function contact_bonds!(force_densities::NodeVectorField{Float64},
                                            "NP1")::BondVectorState{Float64,D},
                     Data_Manager.get_field("Bond Length")::BondScalarState{Float64},
                     Data_Manager.get_field("Bond Norm")::BondVectorState{Float64,D},
-                    Data_Manager.get_field("Contact Stiffness")::Vector{Vector{Float64}})
+                    Data_Manager.get_field("Contact Stiffness")::Vector{Vector{Float64}},
+                    Data_Manager.get_field("Deformation Gradient")::NodeTensorField{Float64})
     return nothing
 end
 

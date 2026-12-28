@@ -132,7 +132,8 @@ Pre-calculations the models of a block need in a solver step with the model cate
 `models`: Shape Tensor and Deformation Gradient (or Bond Associated Correspondence) of a
 correspondence material, and what the parts of the thermal model declare with a
 `required_pre_calculations(part)` method in their module (e.g. Shape Tensor of the
-correspondence Thermal Flow).
+correspondence Thermal Flow). The contact bonds of a bond filter (`Allow Contact`) need the
+Deformation Gradient of every material: the contact normal rotates with the node.
 """
 function required_pre_calculations(block_models, models)
     names = Set{String}()
@@ -141,6 +142,11 @@ function required_pre_calculations(block_models, models)
         union!(names,
                material.base.bond_associated ? ["Bond Associated Correspondence"] :
                ["Shape Tensor", "Deformation Gradient"])
+    end
+    # also with Bond Associated Correspondence, which creates the field but does not compute it
+    if "Material" in models && material !== nothing &&
+       !isnothing(Data_Manager.get_filtered_nlist())
+        union!(names, ["Shape Tensor", "Deformation Gradient"])
     end
     thermal = block_models.thermal
     if "Thermal" in models && thermal isa WithBase

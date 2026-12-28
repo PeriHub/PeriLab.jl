@@ -160,6 +160,124 @@ function run_contact(name, ux, uy; kwargs...)
     return result
 end
 
+# Every node is prescribed: the lower half gets the rigid rotation R, the upper half in
+# addition the approach d normal to the faces (before the rotation). Both halves are
+# undeformed, so all forces are contact forces.
+const N3 = 4 # node layers in 3D
+# force on the upper half per dof for an approach of 0.05, from the unrotated formulation
+const PRESSED_FORCE = Dict(2 => 0.0, 3 => 0.0)
+
+function write_rigid_deck(name, R, d; material = "Correspondence Elastic", options = "")
+    dof = size(R, 1)
+    coordinates = ("x", "y", "z")[1:dof]
+    bcs = ""
+    for (set, approach) in (("lower", 0.0), ("upper", d)), i in 1:dof
+        shift = -R[i, 2] * approach
+        value = join(["($(R[i, j] - (i == j)))*$(coordinates[j])" for j in 1:dof], " + ")
+        bcs *= """
+    BC_$(set)_$i:
+      Variable: Displacements
+      Node Set: $set
+      Coordinate: $(coordinates[i])
+      Value: "$value + ($shift)"
+      Type: Dirichlet
+"""
+    end
+    symmetry = dof == 2 ? "isotropic plane stress" : "isotropic"
+    write(name * ".yaml",
+          """
+PeriLab:
+  Discretization:
+    Type: Text File
+    Input Mesh File: contact_mesh_$(dof)d.txt
+    Node Sets:
+      lower: "y < 7.5"
+      upper: "y > 7.5"
+    Bond Filters:
+      crack:
+        Type: Rectangular_Plane
+        Normal X: 0.0
+        Normal Y: 1.0
+        Normal Z: 0.0
+        Lower Left Corner X: -1.0
+        Lower Left Corner Y: 7.5
+        Lower Left Corner Z: -1.0
+        Bottom Unit Vector X: 1.0
+        Bottom Unit Vector Y: 0.0
+        Bottom Unit Vector Z: 0.0
+        Bottom Length: $(NX + 2.0)
+        Side Length: $(N3 + 2.0)
+        Allow Contact: true
+  Models:
+    Material Models:
+      Mat:
+        Material Model: $material
+        Symmetry: $symmetry
+        Young's Modulus: 1000.0
+        Poisson's Ratio: $(material == "Bond-based Elastic" && dof == 3 ? 0.25 : 0.3)
+$options
+  Blocks:
+    block_1:
+      Block ID: 1
+      Material Model: Mat
+      Density: 1.0e-6
+      Horizon: 3.015
+    block_2:
+      Block ID: 2
+      Material Model: Mat
+      Density: 1.0e-6
+      Horizon: 3.015
+  Boundary Conditions:
+$bcs
+  Compute Class Parameters:
+    F_upper:
+      Compute Class: Node_Set_Data
+      Calculation Type: Sum
+      Node Set: upper
+      Variable: Forces
+    F_lower:
+      Compute Class: Node_Set_Data
+      Calculation Type: Sum
+      Node Set: lower
+      Variable: Forces
+  Solver:
+    Initial Time: 0.0
+    Final Time: 1.0e-6
+    Number of Steps: 1
+    Verlet:
+      Safety Factor: 1.0
+  Outputs:
+    Output1:
+      Output File Type: CSV
+      Output Filename: $name
+      Output Frequency: 1
+      Output Variables:
+        F_upper: true
+        F_lower: true
+""")
+end
+
+# node forces and the forces on both halves; with more than one rank only the latter
+function run_rigid(R, d; ranks = 1, kwargs...)
+    dof = size(R, 1)
+    name = "rigid"
+    write_rigid_deck(name, R, d; kwargs...)
+    run_perilab(name, ranks, false)
+    csv = last_csv_row(name)
+    rm(name * ".yaml")
+    rm(name * ".csv")
+    half(set) = [csv["F_$set$c"] for c in ("x", "y", "z")[1:dof]]
+    nodes = ranks == 1 ? copy(PeriLab.Data_Manager.get_field("Forces", "N")) : nothing
+    return (; nodes, upper = half("upper"), lower = half("lower"))
+end
+
+rotation_2d(angle) = [cosd(angle) -sind(angle); sind(angle) cosd(angle)]
+# Rodrigues' formula; an axis in no coordinate plane
+function rotation_3d(angle, axis = [1.0, 2.0, 3.0] / sqrt(14.0))
+    K = [0 -axis[3] axis[2]; axis[3] 0 -axis[1]; -axis[2] axis[1] 0]
+    return [i == j for i in 1:3, j in 1:3] + sind(angle) * K + (1 - cosd(angle)) * K^2
+end
+
 folder_name = basename(@__FILE__)[1:(end - 3)]
 cd("fullscale_tests/" * folder_name) do
     open("contact_mesh.txt", "w") do io
@@ -195,4 +313,44 @@ cd("fullscale_tests/" * folder_name) do
     opening = run_contact("opening", 0.0, d)
     @test abs(opening["F_topy"]) < 1e-4 * glued["F_topy"]
     rm("contact_mesh.txt")
+
+    # the contact is invariant to a rigid rotation of the model
+    open("contact_mesh_2d.txt", "w") do io
+        println(io, "header: x y block_id volume")
+        for y in 0:(NY - 1), x in 0:(NX - 1)
+            println(io, "$x.0 $y.0 $(y < 8 ? 1 : 2) 1.0")
+        end
+    end
+    open("contact_mesh_3d.txt", "w") do io
+        println(io, "header: x y z block_id volume")
+        for z in 0:(N3 - 1), y in 4:11, x in 0:5
+            println(io, "$x.0 $y.0 $z.0 $(y < 8 ? 1 : 2) 1.0")
+        end
+    end
+    bond_associated = "        Bond Associated: true\n"
+    for (material, options) in (("Correspondence Elastic", ""),
+             ("Correspondence Elastic", bond_associated),
+             ("Bond-based Elastic", ""), ("PD Solid Elastic", "")),
+        rotation in (rotation_2d, rotation_3d)
+
+        pressed = run_rigid(rotation(0), d; material, options)
+        @test pressed.upper[2] ≈ PRESSED_FORCE[size(rotation(0), 1)]
+        @test pressed.upper ≈ -pressed.lower
+        scale = maximum(abs, pressed.nodes)
+        for angle in (1, 10, 90)
+            @test maximum(abs, run_rigid(rotation(angle), 0.0; material, options).nodes) <
+                  1e-8 * scale
+        end
+        rotated = run_rigid(rotation(30), d; material, options)
+        @test rotated.nodes ≈ pressed.nodes * rotation(30)'
+        @test rotated.upper ≈ -rotated.lower
+    end
+    for R in (rotation_2d(30), rotation_3d(30))
+        serial = run_rigid(R, d)
+        parallel = run_rigid(R, d; ranks = 2)
+        @test parallel.upper ≈ serial.upper
+        @test parallel.lower ≈ serial.lower
+    end
+    rm("contact_mesh_2d.txt")
+    rm("contact_mesh_3d.txt")
 end

@@ -36,7 +36,7 @@ SPDX-License-Identifier: BSD-3-Clause
 [license-img]: https://img.shields.io/badge/License-BSD-blue.svg
 [license-url]: https://github.com/PeriHub/PeriLab.jl/blob/main/LICENSE.md
 
-[youtube-img]: https://img.shields.io/youtube/channel/subscribers/UCeky7HtUGlOJ2OKknvl6YnQ
+[youtube-img]: https://img.shields.io/badge/YouTube-PeriHub-red?logo=youtube
 [youtube-url]: https://www.youtube.com/@PeriHub
 
 [hirse-img]: https://img.shields.io/badge/Promo-8db427?label=HiRSE&labelColor=005aa0

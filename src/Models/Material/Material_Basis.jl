@@ -6,7 +6,8 @@ module Material_Basis
 using LinearAlgebra
 using StaticArrays
 using ......Helpers: get_MMatrix, determinant, invert, smat, with_dof,
-                     mat_mul!, matrix_to_voigt, voigt_to_matrix
+                     mat_mul!, matrix_to_voigt, voigt_to_matrix, node_tensor
+using ......Geometry: polar_rotation
 using ......Data_Manager
 using ......ParameterSpec: value
 using ......PeriLabExceptions: @abort
@@ -386,17 +387,23 @@ function get_2D_Hooke_matrix(aniso_matrix::MMatrix{T}, symmetry::String,
 end
 
 """
-    contact_forces!(force_densities, nodes, nlist, nlist_filtered_ids, volume, bond_geometry, deformed_bond, bond_length, bond_norm, contact_stiffness)
+    contact_forces!(force_densities, nodes, nlist, nlist_filtered_ids, volume, bond_geometry, deformed_bond, bond_length, bond_norm, contact_stiffness, deformation_gradient)
 
 Adds the forces of the contact bonds of a bond filter with `Allow Contact`. A contact
 bond is broken for the material; it only pushes its nodes apart along the filter normal
-`n` while they approach each other: f = c (Δu⋅n) / |ξ| n for Δu⋅n < 0 (bond-based style,
-no friction).
+while they approach each other (bond-based style, no friction). The normal n rotates with
+the node, R from F = R U, so that a rigid rotation gives no force:
+f = c g / |ξ| R n for the closing g = (ξ+η)⋅R n - ξ⋅n < 0.
+
+Both ends evaluate the bond, each with its own R, and apply their force to both nodes. An
+end without a valid F (too few intact bonds: F = 0, or not finite) is skipped; the other
+end then pushes with its half of the stiffness.
 
 # Arguments
 - `nlist_filtered_ids::NestedNeighborhoodList`: The contact bonds (bond indices) of each node.
 - `bond_norm`: The filter normal of a contact bond (oriented along the bond, see `apply_bond_filters`).
 - `contact_stiffness`: The stiffness c of each contact bond, aligned to `nlist_filtered_ids`.
+- `deformation_gradient`: The deformation gradient of the nodes from their intact bonds.
 """
 function contact_forces!(force_densities::Matrix{Float64},
                          nodes::AbstractVector{Int64},
@@ -407,15 +414,22 @@ function contact_forces!(force_densities::Matrix{Float64},
                          deformed_bond::BondVectorState{Float64,D},
                          bond_length::BondScalarState{Float64},
                          bond_norm::BondVectorState{Float64,D},
-                         contact_stiffness::Vector{Vector{Float64}}) where {D}
+                         contact_stiffness::Vector{Vector{Float64}},
+                         deformation_gradient::NodeTensorField{Float64}) where {D}
     @inbounds for iID in nodes
+        isempty(nlist_filtered_ids[iID]) && continue
+        F = node_tensor(deformation_gradient, iID, Val(D))
+        # false for NaN
+        0 < det(F) < Inf || continue
+        R = polar_rotation(F)
         neighbors = nlist[iID]
         for (k, jID) in enumerate(nlist_filtered_ids[iID])
             n = normalize(bond_norm[iID][jID])
-            # relative displacement of the neighbor along n
-            closing = dot(deformed_bond[iID][jID] - bond_geometry[iID][jID], n)
+            n_rot = R * n
+            # change of the distance of the neighbor along the rotated normal
+            closing = dot(deformed_bond[iID][jID], n_rot) - dot(bond_geometry[iID][jID], n)
             closing < 0 || continue
-            f = (contact_stiffness[iID][k] * closing / bond_length[iID][jID]) * n
+            f = (contact_stiffness[iID][k] * closing / bond_length[iID][jID]) * n_rot
             neighborID = neighbors[jID]
             for m in 1:D
                 force_densities[iID, m] += f[m] * volume[neighborID]
