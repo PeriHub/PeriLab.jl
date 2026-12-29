@@ -6,6 +6,14 @@ This resource aims to teach you everything you need to know to get up and
 running with peridynamic simulations using the PeriLab.jl package.
 
 
+[![Dynamic crack branching in a glass plate](assets/examples/Crack_branching.webp)](https://perilab-results.nimbus-extern.dlr.de/models/CrackBranching)
+
+*Dynamic crack branching in a glass plate, computed with PeriLab. Click the picture to rotate and play the result.*
+
+- **Try it in your browser**: [PeriHub](https://perihub.nimbus-extern.dlr.de) runs PeriLab without an installation or account (small models)
+- **See results in 3D**: [PeriLab-Results](https://perilab-results.nimbus-extern.dlr.de)
+- **Run it yourself**: [installation](man/getting_started.md) and [examples](examples.md)
+
 ## What is PeriLab.jl?
 
 

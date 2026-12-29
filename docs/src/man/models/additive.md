@@ -20,4 +20,6 @@ Within this process the $t_{activate}$ can be user defined. However, to reproduc
 
 ![Virtual printing process](../../assets/gcode_concept.png)
 
+Results to rotate and play in the browser: [printed 3DBenchy](https://perilab-results.nimbus-extern.dlr.de/models/Benchy), [tensile bar, printed and then pulled until it breaks](https://perilab-results.nimbus-extern.dlr.de/models/PrintPull).
+
 How to create the mesh from G-code, KUKA or Sinumerik programs is described in [Toolpath Programs](@ref).

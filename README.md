@@ -53,7 +53,7 @@ multi-physics problems, and additive manufacturing processes, from a laptop to a
 
 > **Prefer a graphical interface?** [PeriHub](https://github.com/PeriHub/PeriHub) runs PeriLab from
 > the browser: set up a model, start the simulation and analyse the results in 3D, without writing
-> an input deck. See [PeriHub](#perihub-perilab-in-the-browser). On Windows,
+> an input deck. **[Try it in your browser](https://perihub.nimbus-extern.dlr.de)**, no installation or account needed for small models. See [PeriHub](#perihub-perilab-in-the-browser). On Windows,
 > [PeriHub Desktop](#perihub-desktop-for-windows) brings both as one app, without Docker or a
 > server.
 
@@ -93,6 +93,8 @@ in the docstring of the script. Planned: model reduction, MPI scaling plot. -->
     </td>
   </tr>
 </table>
+
+**Rotate and play these and other results in 3D:** [PeriLab-Results](https://perilab-results.nimbus-extern.dlr.de)
 
 More videos on the [PeriHub YouTube channel](https://www.youtube.com/@PeriHub):
 [damage](https://www.youtube.com/watch?v=ClV2ojQPrFM),

@@ -34,6 +34,10 @@ Multistep Solver:
       Safety Factor: 0.95
 ```
 
+A tensile bar that is 3D printed in step 1 and pulled until it breaks in step 2, to rotate and play in the browser:
+
+[![Printed and broken tensile bar](../../assets/examples/Print_pull.webp)](https://perilab-results.nimbus-extern.dlr.de/models/PrintPull)
+
 ## Fallback
 
 A step that fails (e.g. a Static step that does not converge) is discarded. With a `Fallback`

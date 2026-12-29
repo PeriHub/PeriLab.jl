@@ -7,6 +7,7 @@ Below you can find a summary of some useful tools and links, that can help you g
 | [PeriLab](https://github.com/PeriHub/PeriLab.jl) | The source code for PeriLab |
 | [Docker Image](https://hub.docker.com/r/perihub/perilab) | Ready to use Docker Image |
 | [PeriLab-Results](https://perilab-results.nimbus-extern.dlr.de)     | Web-service for PeriLab Results|
+| [PeriHub in the browser](https://perihub.nimbus-extern.dlr.de) | Run small models without an installation or account |
 | [PeriHub](https://github.com/PeriHub/PeriHub)      | Web-Framework and API for PeriLab      |
 | [PeriHub Desktop](https://github.com/PeriHub/desktop) | PeriHub and PeriLab as one Windows app |
 | [perilab-runner](https://github.com/PeriHub/perilab-runner) | Run and evaluate simulations from scripts and AI coding agents (pre-release) |

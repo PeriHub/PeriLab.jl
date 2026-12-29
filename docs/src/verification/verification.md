@@ -43,3 +43,7 @@ The displacement, initiation and fracture angle are in good agreement with the e
 ![w:600](../assets/Kalthoff-Winkler_displacements.png)
 
 ![w:600](../assets/Kalthoff-Winkler_damage.png)
+
+A Kalthoff-Winkler simulation to rotate and play in the browser:
+
+[![Kalthoff-Winkler experiment](../assets/examples/Kalthoff-Winkler.webp)](https://perilab-results.nimbus-extern.dlr.de/models/KalthoffWinkler)
