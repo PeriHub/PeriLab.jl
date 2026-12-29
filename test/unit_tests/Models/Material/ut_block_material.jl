@@ -448,6 +448,41 @@ end
     @test UMAT.umat_file_path == joinpath(pwd(), PeriLab.Data_Manager.get_directory(), file)
 end
 
+@testset "UMAT gets the stress and the deformation gradient of the last step" begin
+    ut_reset(3; nnodes = 3)
+    DM = PeriLab.Data_Manager
+    UMAT = BCORR.Correspondence_UMAT
+    file = replace(ut_umat_file(), "libperuser" => "libusertest")
+    m = typed_block_material(Dict("Material Model" => "Correspondence UMAT", "File" => file,
+                                  "Number of Properties" => 1, "Property_1" => 2.0,
+                                  "Symmetry" => "isotropic",
+                                  "Young's Modulus" => 2.0, "Poisson's Ratio" => 0.1))
+    DM.create_constant_node_vector_field("Coordinates", Float64, 3)
+    DM.create_node_tensor_field("Strain", Float64, 3)
+    DM.create_constant_node_tensor_field("Inverse Shape Tensor", Float64, 3)
+    F = DM.create_constant_node_tensor_field("Deformation Gradient", Float64, 3)
+    UMAT.init_model([1, 2, 3], m.model, m, 1)
+    F0 = DM.get_field("DFGRD0")
+    @test F0[3, :, :] == [1.0 0.0 0.0; 0.0 1.0 0.0; 0.0 0.0 1.0]
+    for iID in 1:3
+        F[iID, :, :] = [1.0+iID 0.0 0.0; 0.0 1.0 0.0; 0.0 0.0 1.0]
+    end
+    # usertest.f (3D only) multiplies STRESS by Property_1: every node has to start from its
+    # own stress
+    stress_N = zeros(3, 3, 3)
+    for iID in 1:3
+        stress_N[iID, :, :] = iID .* [1.0 6.0 5.0; 6.0 2.0 4.0; 5.0 4.0 3.0]
+    end
+    stress_NP1 = zeros(3, 3, 3)
+    UMAT.compute_stresses([1, 2, 3], 3, m.model, m, 0.0, 1.0, zeros(3, 3, 3), stress_N,
+                          stress_NP1)
+    @test stress_NP1 == 2 .* stress_N
+    @test F0 == F
+    # the next step does not see later changes of the deformation gradient
+    F[1, 1, 1] = 7.0
+    @test F0[1, 1, 1] == 2.0
+end
+
 @testset "UMAT and VUMAT typed init errors" begin
     for (UM, name_key, model) in ((BCORR.Correspondence_UMAT, "UMAT Material Name",
                                    "Correspondence UMAT"),

@@ -22,6 +22,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Correspondence UMAT: `STRESS` holds the stress of the last step when the UMAT is called; before, a UMAT that adds the
+  stress increment (the usual Abaqus form) started from the stress of the previous node and ended in NaN
+- Correspondence UMAT: `DFGRD0` is the deformation gradient of the last step; before, it was zero for the first node and
+  equal to `DFGRD1` for all others
 - Correspondence materials keep their stress, strain and plastic strain during solver steps with `Material Models: false`;
   before, Correspondence Plastic continued from a stress-free state after such a step (not with FEM)
 - PD Solid Plastic (changes the results of this material):

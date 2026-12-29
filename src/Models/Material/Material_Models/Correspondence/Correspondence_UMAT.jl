@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 module Correspondence_UMAT
+using LinearAlgebra: diagind
 using StaticArrays
 
 using ......Data_Manager
@@ -77,6 +78,11 @@ function _init_umat_fields!(nodes::AbstractVector{Int64},
     DRPLDT = Data_Manager.create_constant_node_scalar_field("Variation of RPL with respect to the temperature",
                                                             Float64)
     DFGRD0 = Data_Manager.create_constant_node_tensor_field("DFGRD0", Float64, dof)
+    # undeformed at the start; a later solver step keeps the values
+    for iID in nodes
+        F0 = @view DFGRD0[iID, :, :]
+        iszero(F0) && (F0[diagind(F0)] .= 1.0)
+    end
 
     DDSDDE::NodeTensorField{Float64} = Data_Manager.create_constant_node_tensor_field("Material Gradient",
                                                                                       Float64,
@@ -281,6 +287,8 @@ function _umat_stresses!(nodes::AbstractVector{Int64},
         DRPLDE_temp = DRPLDE[iID, :]
         DRPLDT_temp = DRPLDT[iID]
         DDSDDE = DDSDDE_iD[iID, :, :]
+        # STRESS comes in as the stress of step N; incremental UMATs add to it
+        stress_temp .= matrix_to_voigt(stress_N[iID, :, :])
         UMAT_interface(stress_temp,
                        STATEV_temp,
                        DDSDDE,
@@ -337,7 +345,7 @@ function _umat_stresses!(nodes::AbstractVector{Int64},
         # )
         stress_NP1[iID, :, :] = voigt_to_matrix(stress_temp)
 
-        DFGRD0 = DFGRD1
+        @views DFGRD0[iID, :, :] .= DFGRD1[iID, :, :]
     end
 end
 
