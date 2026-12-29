@@ -6,6 +6,8 @@
 #include("../../../../src/PeriLab.jl")
 #using .PeriLab
 
+using LinearAlgebra: norm
+
 @testset "ut_init_local_damping_due_to_damage" begin
     PeriLab.Data_Manager.initialize_data()
     PeriLab.Data_Manager.set_num_controller(3)
@@ -235,7 +237,7 @@ end
                                                               bond(R * [0.0, 0.9]),
                                                               bond_field([[1.0], [1.0]]),
                                                               bond([0.0, 1.0]),
-                                                              [[5.0], [5.0]], F)
+                                                              [[5.0], [5.0]], [[1], [1]], F)
         return force_densities .* volume
     end
     both = forces(R, R)
@@ -250,4 +252,48 @@ end
         @test forces(R, F) ≈ both / 2
         @test iszero(forces(F, F))
     end
+end
+
+@testset "ut_contact_forces_open_faces" begin
+    # crack along y = 0 through a grid; largest contact force for the positions map(X, side)
+    X = [[x, y] for x in 0.0:11.0 for y in -2.5:2.5]
+    nlist = [[j for j in eachindex(X) if j != i && norm(X[j] - X[i]) < 3.02]
+             for i in eachindex(X)]
+    crossing(i, j) = X[i][2] * X[j][2] < 0
+    ids = [findall(j -> crossing(i, j), nlist[i]) for i in eachindex(X)]
+    bonds(Y) = [[Y[j] - Y[i] for j in nlist[i]] for i in eachindex(X)]
+    lengths = [norm.(b) for b in bonds(X)]
+    partner = [fill(argmin(p -> lengths[i][p], ids[i]), length(ids[i]))
+               for i in eachindex(X)]
+    normals = [[[0.0, sign(X[j][2] - X[i][2])] for j in nlist[i]] for i in eachindex(X)]
+    function max_force(map)
+        Y = [map(x, sign(x[2])) for x in X]
+        F = zeros(length(X), 2, 2)
+        for i in eachindex(X)
+            intact = [j for j in nlist[i] if !crossing(i, j)]
+            xi = reduce(hcat, [X[j] - X[i] for j in intact])
+            y = reduce(hcat, [Y[j] - Y[i] for j in intact])
+            F[i, :, :] = (y * xi') / (xi * xi')
+        end
+        force_densities = zeros(length(X), 2)
+        PeriLab.Solver_Manager.Material_Basis.contact_forces!(force_densities, eachindex(X),
+                                                              bond_field(nlist), ids,
+                                                              ones(length(X)),
+                                                              bond_field(bonds(X)),
+                                                              bond_field(bonds(Y)),
+                                                              bond_field(lengths),
+                                                              bond_field(normals),
+                                                              [ones(length(i)) for i in ids],
+                                                              partner, F)
+        return maximum(abs, force_densities)
+    end
+    d = 0.01
+    pressed = max_force((x, side) -> x - [0.0, side * d / 2])
+    @test pressed > d
+    # shear along the closed crack
+    @test max_force((x, side) -> x + [d * x[2], 0.0]) < 1e-10 * pressed
+    # sliding of the faces
+    @test max_force((x, side) -> x + [side * d, 0.0]) < 1e-10 * pressed
+    # open faces with a curvature within the horizon
+    @test max_force((x, side) -> x + [0.0, side * d * exp(-x[1])]) < 1e-10 * pressed
 end

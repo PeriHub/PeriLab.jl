@@ -7,7 +7,6 @@ using LinearAlgebra
 using StaticArrays
 using ......Helpers: get_MMatrix, determinant, invert, smat, with_dof,
                      mat_mul!, matrix_to_voigt, voigt_to_matrix, node_tensor
-using ......Geometry: polar_rotation
 using ......Data_Manager
 using ......ParameterSpec: value
 using ......PeriLabExceptions: @abort
@@ -387,15 +386,18 @@ function get_2D_Hooke_matrix(aniso_matrix::MMatrix{T}, symmetry::String,
 end
 
 """
-    contact_forces!(force_densities, nodes, nlist, nlist_filtered_ids, volume, bond_geometry, deformed_bond, bond_length, bond_norm, contact_stiffness, deformation_gradient)
+    contact_forces!(force_densities, nodes, nlist, nlist_filtered_ids, volume, bond_geometry, deformed_bond, bond_length, bond_norm, contact_stiffness, contact_partner, deformation_gradient)
 
 Adds the forces of the contact bonds of a bond filter with `Allow Contact`. A contact
-bond is broken for the material; it only pushes its nodes apart along the filter normal
-while they approach each other (bond-based style, no friction). The normal n rotates with
-the node, R from F = R U, so that a rigid rotation gives no force:
-f = c g / |ξ| R n for the closing g = (ξ+η)⋅R n - ξ⋅n < 0.
+bond is broken for the material; it only pushes its nodes apart along the normal of the
+deformed crack face, m = F⁻ᵀn / |F⁻ᵀn|, while the faces overlap (bond-based style, no
+friction): f = c g / |ξ| m for the closing g = (ξₚ+ηₚ)⋅m - ξₚ⋅n < 0.
 
-Both ends evaluate the bond, each with its own R, and apply their force to both nodes. An
+The closing is measured at the bond p to the nearest node on the other side, not at the
+bond itself: over the length of a slanted bond a curved face is no plane, which would look
+like an overlap of open faces. With F⁻ᵀn (not R n) a shear along the crack gives no closing.
+
+Both ends evaluate the bond, each with its own F, and apply their force to both nodes. An
 end without a valid F (too few intact bonds: F = 0, or not finite) is skipped; the other
 end then pushes with its half of the stiffness.
 
@@ -403,6 +405,7 @@ end then pushes with its half of the stiffness.
 - `nlist_filtered_ids::NestedNeighborhoodList`: The contact bonds (bond indices) of each node.
 - `bond_norm`: The filter normal of a contact bond (oriented along the bond, see `apply_bond_filters`).
 - `contact_stiffness`: The stiffness c of each contact bond, aligned to `nlist_filtered_ids`.
+- `contact_partner`: The bond index p of each contact bond, aligned to `nlist_filtered_ids`.
 - `deformation_gradient`: The deformation gradient of the nodes from their intact bonds.
 """
 function contact_forces!(force_densities::Matrix{Float64},
@@ -415,25 +418,26 @@ function contact_forces!(force_densities::Matrix{Float64},
                          bond_length::BondScalarState{Float64},
                          bond_norm::BondVectorState{Float64,D},
                          contact_stiffness::Vector{Vector{Float64}},
+                         contact_partner::Vector{Vector{Int64}},
                          deformation_gradient::NodeTensorField{Float64}) where {D}
     @inbounds for iID in nodes
         isempty(nlist_filtered_ids[iID]) && continue
         F = node_tensor(deformation_gradient, iID, Val(D))
         # false for NaN
         0 < det(F) < Inf || continue
-        R = polar_rotation(F)
+        F_inv_T = inv(F)'
         neighbors = nlist[iID]
         for (k, jID) in enumerate(nlist_filtered_ids[iID])
             n = normalize(bond_norm[iID][jID])
-            n_rot = R * n
-            # change of the distance of the neighbor along the rotated normal
-            closing = dot(deformed_bond[iID][jID], n_rot) - dot(bond_geometry[iID][jID], n)
+            m = normalize(F_inv_T * n)
+            p = contact_partner[iID][k]
+            closing = dot(deformed_bond[iID][p], m) - dot(bond_geometry[iID][p], n)
             closing < 0 || continue
-            f = (contact_stiffness[iID][k] * closing / bond_length[iID][jID]) * n_rot
+            f = (contact_stiffness[iID][k] * closing / bond_length[iID][jID]) * m
             neighborID = neighbors[jID]
-            for m in 1:D
-                force_densities[iID, m] += f[m] * volume[neighborID]
-                force_densities[neighborID, m] -= f[m] * volume[iID]
+            for d in 1:D
+                force_densities[iID, d] += f[d] * volume[neighborID]
+                force_densities[neighborID, d] -= f[d] * volume[iID]
             end
         end
     end

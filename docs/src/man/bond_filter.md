@@ -36,12 +36,19 @@ material and count as damaged, but push their nodes apart along the filter norma
 approach each other. The stiffness is the one of a bond-based material of the block, scaled by the
 `Contact Stiffness Factor`.
 
-The normal ``\mathbf{n}`` rotates with the material: each end of a bond uses the rotation
-``\mathbf{R}`` of its node (polar decomposition ``\mathbf{F} = \mathbf{R}\mathbf{U}`` of the deformation gradient
-of its intact bonds), so that a rigid rotation gives no contact force. The bond pushes if
+The normal ``\mathbf{n}`` follows the deformed crack face: each end of a bond uses the deformation
+gradient ``\mathbf{F}`` of the intact bonds of its node,
 
 ```math
-(\boldsymbol{\xi} + \boldsymbol{\eta}) \cdot \mathbf{R}\mathbf{n} - \boldsymbol{\xi} \cdot \mathbf{n} < 0
+\mathbf{m} = \frac{\mathbf{F}^{-T}\mathbf{n}}{|\mathbf{F}^{-T}\mathbf{n}|}
+```
+
+so that neither a rigid rotation nor a shear along the crack gives a contact force. The overlap of the
+faces is measured at the bond ``p`` to the nearest node on the other side. All contact bonds of the node
+push if
+
+```math
+(\boldsymbol{\xi}_p + \boldsymbol{\eta}_p) \cdot \mathbf{m} - \boldsymbol{\xi}_p \cdot \mathbf{n} < 0
 ```
 
 The deformation gradient is computed for all material models; `Shape Tensor` and

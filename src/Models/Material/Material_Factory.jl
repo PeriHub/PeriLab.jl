@@ -334,7 +334,7 @@ using ...Material_Basis:
                          hooke_matrix,
                          init_local_damping_due_to_damage,
                          local_damping_due_to_damage
-using LinearAlgebra: dot, eigmax, Symmetric, norm
+using LinearAlgebra: normalize, dot, eigmax, Symmetric, norm
 using StaticArrays
 """
     ElasticModuli
@@ -790,6 +790,9 @@ Stiffness of the contact bonds of a bond filter with `Allow Contact` (see
 `contact_forces!`): the bond-based elastic micromodulus of the block with the Young's
 modulus along the filter normal, times the `Contact Stiffness Factor` (the length of
 "Bond Norm"). Halved like the bond-based force, because both bond directions act.
+
+Also the "Contact Partner" of each contact bond, at which its closing is measured: the
+shortest contact bond of the node with the same filter normal.
 """
 function init_contact_stiffness(nodes::AbstractVector{Int64}, material)
     nlist_filtered_ids = Data_Manager.get_filtered_nlist()
@@ -798,7 +801,12 @@ function init_contact_stiffness(nodes::AbstractVector{Int64}, material)
                                            [zeros(length(bonds))
                                             for bonds in nlist_filtered_ids],
                                            "Contact Stiffness")
+    partner = Data_Manager.create_field!("Contact Partner",
+                                         [zeros(Int64, length(bonds))
+                                          for bonds in nlist_filtered_ids],
+                                         "Contact Partner")
     bond_norm = Data_Manager.get_field("Bond Norm")
+    bond_length = Data_Manager.get_field("Bond Length")
     horizon = Data_Manager.get_field("Horizon")
     dof = Data_Manager.get_dof()
     for iID in nodes
@@ -808,6 +816,10 @@ function init_contact_stiffness(nodes::AbstractVector{Int64}, material)
             stiffness[iID][k] = 0.5 * constant * factor *
                                 youngs_modulus_along(material, bond_norm[iID][jID] / factor,
                                                      dof, iID)
+            n = bond_norm[iID][jID] / factor
+            same_face = filter(p -> dot(normalize(bond_norm[iID][p]), n) > 1 - 1e-8,
+                               nlist_filtered_ids[iID])
+            partner[iID][k] = argmin(p -> bond_length[iID][p], same_face)
         end
     end
     # zero for a node whose intact bonds do not span all directions, see `invert`
@@ -815,7 +827,7 @@ function init_contact_stiffness(nodes::AbstractVector{Int64}, material)
     loose = count(iID -> !isempty(nlist_filtered_ids[iID]) &&
                          iszero(@view(inverse_shape_tensor[iID, :, :])), nodes)
     loose > 0 &&
-        @warn "Allow Contact: $loose nodes with contact bonds have too few intact bonds for a rotation (e.g. a 3D mesh with one layer of nodes); the contact is not evaluated at these nodes, only at the other end of their contact bonds."
+        @warn "Allow Contact: $loose nodes with contact bonds have too few intact bonds for a deformation gradient (e.g. a 3D mesh with one layer of nodes); the contact is not evaluated at these nodes, only at the other end of their contact bonds."
 end
 
 """
@@ -963,6 +975,7 @@ function contact_bonds!(force_densities::NodeVectorField{Float64},
                     Data_Manager.get_field("Bond Length")::BondScalarState{Float64},
                     Data_Manager.get_field("Bond Norm")::BondVectorState{Float64,D},
                     Data_Manager.get_field("Contact Stiffness")::Vector{Vector{Float64}},
+                    Data_Manager.get_field("Contact Partner")::Vector{Vector{Int64}},
                     Data_Manager.get_field("Deformation Gradient")::NodeTensorField{Float64})
     return nothing
 end

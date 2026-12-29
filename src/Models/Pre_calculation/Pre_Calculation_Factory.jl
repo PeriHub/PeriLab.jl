@@ -133,7 +133,7 @@ Pre-calculations the models of a block need in a solver step with the model cate
 correspondence material, and what the parts of the thermal model declare with a
 `required_pre_calculations(part)` method in their module (e.g. Shape Tensor of the
 correspondence Thermal Flow). The contact bonds of a bond filter (`Allow Contact`) need the
-Deformation Gradient of every material: the contact normal rotates with the node.
+Deformation Gradient of every material: the contact normal follows the deformed crack face.
 """
 function required_pre_calculations(block_models, models)
     names = Set{String}()
