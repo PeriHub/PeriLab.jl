@@ -177,6 +177,34 @@ end
     @test UTL_DM.get_field("A", "N") == [3.0, 3.0]
 end
 
+@testset "every evaluation of a step starts from the same state" begin
+    UTL_DM.initialize_data()
+    UTL_DM.set_num_controller(2)
+    UTL_DM.set_dof(2)
+    UTL_DM.create_constant_node_scalar_field("Active", Bool; default_value = true)
+    state = UTL_DM.create_constant_node_vector_field("State", Float64, 2)
+    UTL_DM.keep_step_start("State")
+    # changes before the first evaluation (e.g. initial conditions) belong to the start
+    state .= 1.0
+    for _ in 1:3
+        UTL_DM.start_from_step_start!()
+        @test all(state .== 1.0)
+        state .+= 1.0
+    end
+    # update pass: only the flagged nodes are evaluated again
+    UTL_DM.start_from_step_start!([true, false])
+    @test state == [1.0 1.0; 2.0 2.0]
+    # a finished step keeps its state
+    state .= 2.0
+    UTL_DM.switch_NP1_to_N()
+    UTL_DM.start_from_step_start!()
+    @test all(state .== 2.0)
+    # a failed step does not
+    state .= 5.0
+    UTL_DM.reset_NP1()
+    @test all(state .== 2.0)
+end
+
 @testset "NP1 start modes" begin
     UTL_DM.initialize_data()
     UTL_DM.set_num_controller(2)

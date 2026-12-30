@@ -181,6 +181,7 @@ function init_model(nodes::AbstractVector{Int64}, p::HETVALParams, thermal, bloc
         Data_Manager.create_constant_node_vector_field("State Variables", Float64,
                                                        num_state_vars)
     end
+    Data_Manager.keep_step_start("State Variables")
 
     if p.hetval_material_name === nothing
         @warn "No HETVAL Material Name is defined. Please check if you use it as method to check different material in your HETVAL."

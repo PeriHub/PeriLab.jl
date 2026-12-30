@@ -308,6 +308,10 @@ function compute_updated!(cat::CategoryCalls, active_list::Vector{Bool},
     local_synch(cat.name, "download_from_cores", synchronise_field)
     each_call(compute_updated_block!, cat.blocks, cat, active_list, update_list,
               fem_option, fe_nodes, time, dt)
+    # the models after the damage evaluate the flagged nodes a second time in this step
+    cat.name == "Damage Model" &&
+        Data_Manager.start_from_step_start!(update_list)
+    return nothing
 end
 
 function compute_updated_block!(call::BlockModelCall, cat::CategoryCalls,
@@ -411,6 +415,7 @@ function compute_models(plan::Tuple,
     # TODO check if pre calculation should run block wise. For mixed model applications it makes sense.
     # TODO add for pre calculation a whole model option, to get the neighbors as well, e.g. for bond associated
     # TODO check for loop order?
+    Data_Manager.start_from_step_start!()
     Pre_Calculation.ONLY_FLAGGED_BONDS_CHANGED[] = damage_before_pre_calculation(plan)
     each_call(compute_active!, plan, active_list, fem_option, fe_nodes, time, dt,
               synchronise_field)

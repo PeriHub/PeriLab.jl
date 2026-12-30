@@ -92,6 +92,7 @@ function init_model(nodes::AbstractVector{Int64}, p::CorrespondenceVUMATParams, 
         Data_Manager.create_constant_node_vector_field("State Variables", Float64,
                                                        num_state_vars)
     end
+    Data_Manager.keep_step_start("State Variables")
     properties = Data_Manager.create_constant_free_size_field("Properties", Float64,
                                                               (p.number_of_properties, 1))
     for iID in 1:p.number_of_properties

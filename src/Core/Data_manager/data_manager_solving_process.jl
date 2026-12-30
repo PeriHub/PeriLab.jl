@@ -9,6 +9,8 @@ export switch_bonds!
 export track_bond_damage_N
 export set_np1_start
 export hold_np1
+export keep_step_start
+export start_from_step_start!
 function switch_bonds!(field_N::BondField{E}, field_NP1::BondField{E}) where {E}
     copyto!(flatview(field_N), flatview(field_NP1))
 end
@@ -53,6 +55,46 @@ function hold_np1(names, hold::Bool)
         set_np1_start(name, hold ? :copy : :fill)
         haskey(data["NP1_to_N"], name) && has_key("Active") &&
             _start_np1!(name, data["NP1_to_N"][name], _get_field("Active")::Vector{Bool})
+    end
+    return nothing
+end
+
+"""
+    keep_step_start(name::String)
+
+For a constant field a model advances in every evaluation (e.g. the `State Variables` of a
+UMAT): a repeated evaluation of a step (new damage, static iterations, fallback solver)
+starts from the values at the start of the step again, see `start_from_step_start!`.
+"""
+function keep_step_start(name::String)
+    data["Step Start"][name] = copy(get_field(name))
+    data["Step Start Saved"] = false
+    return nothing
+end
+
+"""
+    start_from_step_start!()
+    start_from_step_start!(flagged::Vector{Bool})
+
+Before an evaluation of the models: the first one of a step saves the `keep_step_start`
+fields, every other one restores them. With `flagged` (update pass): restores the
+flagged nodes.
+"""
+function start_from_step_start!()
+    saved = data["Step Start Saved"]::Bool
+    for (name, start) in data["Step Start"]::Dict{String,Array{Float64}}
+        saved ? copyto!(get_field(name), start) : copyto!(start, get_field(name))
+    end
+    data["Step Start Saved"] = true
+    return nothing
+end
+function start_from_step_start!(flagged::Vector{Bool})
+    for (name, start) in data["Step Start"]::Dict{String,Array{Float64}}
+        field = get_field(name)
+        for iID in eachindex(flagged)
+            flagged[iID] || continue
+            selectdim(field, 1, iID) .= selectdim(start, 1, iID)
+        end
     end
     return nothing
 end
@@ -111,6 +153,7 @@ Switches the fields from NP1 to N. This is more efficient than copying the data 
 
 """
 function switch_NP1_to_N()
+    data["Step Start Saved"] = false
     active = _get_field("Active")::Vector{Bool}
     np1_to_n = data["NP1_to_N"]::Dict{String,NP1_to_N}
     if haskey(np1_to_n, "Bond Damage") && data["Track Bond Damage N"]::Bool
@@ -152,6 +195,10 @@ tracked, see `track_bond_damage_N`).
 """
 function reset_NP1()
     active::Vector = _get_field("Active")
+    if data["Step Start Saved"]::Bool
+        start_from_step_start!()
+        data["Step Start Saved"] = false
+    end
     if haskey(data["NP1_to_N"], "Bond Damage") && data["Track Bond Damage N"]::Bool
         switch_bonds!(get_field("Bond Damage", "NP1"), get_field("Bond Damage", "N"))
     end

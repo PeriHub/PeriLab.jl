@@ -8,10 +8,13 @@ SPDX-License-Identifier: BSD-3-Clause
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [3.1.3] - 2026-12-30
 
 ### Added
 
+- Critical Energy and Critical Energy Anisotropic: `Bond Deformation: no rotation` subtracts the rigid rotation of
+  each node (polar decomposition of its deformation gradient) from the bond deformation, so that rotating a stressed
+  body adds no bond energy (default `full`: unchanged)
 - Critical Energy: `Only Interblock Bonds` evaluates only the bonds between different blocks (with their Interblock
   Critical Value); bonds within a block are skipped and never break, which saves most of the damage cost when only an
   interface can fail
@@ -26,6 +29,8 @@ All notable changes to this project will be documented in this file.
   stress increment (the usual Abaqus form) started from the stress of the previous node and ended in NaN
 - Correspondence UMAT: `DFGRD0` is the deformation gradient of the last step; before, it was zero for the first node and
   equal to `DFGRD1` for all others
+- Correspondence UMAT and VUMAT, HETVAL: the state variables start every evaluation of a step from their values at the
+  start of the step; before, nodes with new damage and every iteration of the static solver advanced them again
 - Correspondence materials keep their stress, strain and plastic strain during solver steps with `Material Models: false`;
   before, Correspondence Plastic continued from a stress-free state after such a step (not with FEM)
 - PD Solid Plastic (changes the results of this material):
@@ -35,24 +40,10 @@ All notable changes to this project will be documented in this file.
   - the output `Lambda Plastic` holds the plastic multiplier instead of zero
   - the yield value follows from the weighted volume, so that the material yields at the entered von Mises stress also in
     2D (before about twice as high), at surfaces, with coarse neighborhoods, damage and other influence functions
-
-### Fixed
-
 - Bond filters with `Allow Contact`: the contact normal follows the deformed crack face and the overlap is measured at the
   nearest node on the other side, so that rotating, shearing or bending a cracked part no longer pushes the crack faces
   apart. Results of models with such a filter change; the `Deformation Gradient`
   is now computed for all material models in them
-
-## [3.1.3] - 2026-12-22
-
-### Added
-
-- Critical Energy and Critical Energy Anisotropic: `Bond Deformation: no rotation` subtracts the rigid rotation of
-  each node (polar decomposition of its deformation gradient) from the bond deformation, so that rotating a stressed
-  body adds no bond energy (default `full`: unchanged)
-
-### Fixed
-
 - Toolpath inspection and G-code meshing of large programs take seconds instead of minutes
 
 ## [3.1.2] - 2026-12-19

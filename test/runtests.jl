@@ -328,6 +328,9 @@ run_group(group) = TEST_GROUP in ("all", group)
             @testset "test_material_pause" begin
                 include("fullscale_tests/test_material_pause/test_material_pause.jl")
             end
+            @testset "test_UMAT_damage" begin
+                include("fullscale_tests/test_UMAT_damage/test_UMAT_damage.jl")
+            end
             @testset "test_plastic_unloading" begin
                 include("fullscale_tests/test_plastic_unloading/test_plastic_unloading.jl")
             end
