@@ -17,7 +17,7 @@ makedocs(plugins = [bib],
          checkdocs = :none, # :all, :exports, :none
          sitename = "PeriLab",
          repo = Documenter.Remotes.GitHub("PeriHub", "PeriLab.jl"),
-         format = Documenter.HTML(canonical = "https://github.com/PeriHub/PeriLab.jl",
+         format = Documenter.HTML(canonical = "https://perihub.github.io/PeriLab.jl/stable",
                                   assets = ["assets/favicon.ico"],
                                   edit_link = "main"),
          pages = Any["Introduction" => "index.md",

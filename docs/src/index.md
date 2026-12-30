@@ -17,34 +17,61 @@ running with peridynamic simulations using the PeriLab.jl package.
 ## What is PeriLab.jl?
 
 
-PeriLab.jl provides a Peridynamics [BobaruF2016](@cite) simulation core based on the material point method (MPM) [BeuthL2012](@cite).
+PeriLab.jl is a peridynamics [BobaruF2016](@cite) simulation code with a meshfree discretisation: a body is divided into material points, each with a volume, that interact through bonds with all points within a horizon.
 
-Its design and functionality are similar to those of Peridigm [LittlewoodDJ2023](@cite) and several extensions [WillbergC2019](@cite), [WillbergC2023](@cite), [HesseJA2023](@cite).
+The first version is described in [WillbergC2024](@cite). Its design was inspired by Peridigm [LittlewoodDJ2023](@cite) and several extensions of it [WillbergC2019](@cite), [WillbergC2023](@cite), [HesseJA2023](@cite).
 
 !!! tip "PeriLab Project"
     The PeriLab project is built on collaboration and aims to make the world a better place. There is no space here for bullies, racists, or fascists. Groups that actively oppose progress and a better future are not welcome.
 
+## Why should I use PeriLab?
+
+**If you already work with peridynamics**
+
+- **All formulations in one code**: bond-based, bond-associated, ordinary and non-ordinary (correspondence) state-based. Compare them on the same mesh with the same input deck.
+- **New models without a build system**: a material or damage model is one Julia file that follows a template and registers itself. No C++, no CMake, no recompiling the whole code.
+- **Multiphysics in the same run**: mechanics, damage, contact, heat transfer, thermal expansion, degradation and additive manufacturing are combined in the input deck.
+- **From laptop to cluster**: the same deck runs serial, with threads, or under MPI.
+- **Reproducible input**: every key of the input deck is declared with type, default and range; all problems are reported before the run starts.
+
+**If you come from the finite element method**
+
+- **Use your meshes**: Abaqus and Gmsh meshes are imported; results are written as Exodus II for ParaView.
+- **Use your material models**: Abaqus UMAT, VUMAT and HETVAL subroutines work as PeriLab models, and correspondence formulations take classical constitutive laws.
+- **Peridynamics only where it is needed**: FEM/PD coupling (Arlequin) keeps peridynamics in the region where cracks grow, and Guyan or Craig-Bampton model reduction condenses linear regions.
+- **Familiar solvers**: explicit Verlet, static, Newmark and matrix-based solvers; a fallback solver takes over steps that fail, and steps can switch solvers in one simulation.
+
+PeriLab is open source under the BSD license and tested in continuous integration against reference results.
+
 ## PeriLab.jl and the Peridynamics Ecosystem
-Mesh-free particle-based methods are mostly used for the numerical approximation of peridynamics equations. [WillbergC2024](@cite) provides an overview of current Peridynamics software developments. In addition to this, many local research groups are also developing their software. Most of the listed tools are problem-specific or developed by a single person. The most sophisticated software tools are EMU and Peridigm. EMU is not open source; its distribution is restricted by Sandia National Laboratories, so it is not generally available to researchers.
 
-Peridigm is an open-source tool that can be used for large-scale problems. It includes multiple material laws and simple damage models. Peridigm is usable under a BSD license. Development is irregular. It provides multiple ways of model input and provides Paraview readable output. The whole code allows the analysis of large-scale problems. A lot of research has been performed utilizing the software.
+Classical continuum mechanics is widely used in engineering through the finite element method, with many commercial and non-commercial tools. Peridynamics has fewer, and many of them are research codes for specific problems. PeriLab aims to combine functionality, easy installation and simple integration of new models. [WillbergC2024](@cite) gives an overview of peridynamics software.
 
-```mermaid
-sankey-beta
-    Installation,Run time,20
-    Build time, Run time, 10
-    Implementation / Debugging, Run time, 60
-    Calculation, Run time,10
-    Run time, Installation productive, 0
-    Run time, Build time productive, 10
-    Run time, Implementation / Debugging productive, 10
-    Run time, Calculation productive, 80
-```
+The table compares PeriLab with three other open-source peridynamics codes, based on their public documentation and source code (December 2026). ❌ means that we found nothing about it there.
 
-One challenge, however, remains. How can Peridynamics be widely adopted? Classical continuum mechanics is extensively utilized in the engineering field through the finite element method. There is a multitude of commercial and non-commercial software tools available for this purpose. In the case of Peridynamics, this is not the case. Peridigm as the most advanced one provides an open-source code with many functionalities. However, the implementation effort is substantial, and the installation process is difficult and time-consuming.
-To implement the simplest material law you have to edit at least five files. If you add new files and folders in the project you have to deal with cmake scripts and all challenges related to it.
+| | PeriLab | [Peridynamics.jl](https://github.com/kaipartmann/Peridynamics.jl) | [CabanaPD](https://github.com/ORNL/CabanaPD) | [Peridigm](https://github.com/peridigm/peridigm) |
+|:--|:--|:--|:--|:--|
+| Language | Julia | Julia | C++ | C++ |
+| License | BSD-3-Clause | MIT | BSD-3-Clause | BSD-3-Clause |
+| Installation | Julia package, binaries, Docker | Julia package | CMake build with Kokkos and Cabana | CMake build with Trilinos, Docker |
+| Simulation setup | YAML input deck | Julia script | C++ program with JSON input | input deck |
+| Bond-based | ✅ | ✅ | ✅ | ✅ |
+| Ordinary state-based | ✅ | ✅ | ✅ | ✅ |
+| Correspondence | ✅ also bond-associated | ✅ also bond-associated | ❌ | ✅ also bond-associated |
+| Contact | ✅ | ✅ | ✅ | ✅ |
+| Thermal | heat transfer, expansion | ❌ | heat transfer, expansion (bond-based) | thermal strains, diffusion |
+| Static / implicit solvers | ✅ | ✅ | adaptive dynamic relaxation | ✅ |
+| Parallel computing | MPI, threads, NVIDIA GPU ([matrix-based solvers](man/parallel.md)) | MPI or threads | MPI, threads, GPU | MPI |
+| Graphical interface | [PeriHub](https://github.com/PeriHub/PeriHub) in the browser, [PeriHub Desktop](https://github.com/PeriHub/desktop) for Windows | ❌ | ❌ | ❌ |
+| Abaqus subroutines as models | UMAT, VUMAT, HETVAL | ❌ | ❌ | ❌ |
+| FEM coupling | Arlequin | ❌ | ❌ | interface to Albany |
+| Model reduction | Guyan, Craig-Bampton | ❌ | ❌ | ❌ |
+| Degradation | corrosion, thermal decomposition | ❌ | ❌ | ❌ |
+| Additive manufacturing | [G-code, KUKA and Sinumerik programs](man/models/additive.md) | ❌ | ❌ | ❌ |
 
-Moreover, the program is only partially maintained. This results in valuable research findings being underutilized, and Peridynamics, as a result, finds limited application outside of specific niche problems. There is a significant need for software that combines functionality, easy installation, and seamless integration.
+Sources: [PeriLab input models](generated/input_models.md) and [solvers](man/solver/solver.md); Peridynamics.jl [README](https://github.com/kaipartmann/Peridynamics.jl#main-features) and [API](https://kaipartmann.github.io/Peridynamics.jl/stable/public_api_reference/); CabanaPD [features](https://github.com/ORNL/CabanaPD/blob/main/docs/user/features.md) and [installation](https://github.com/ORNL/CabanaPD/blob/main/docs/getting_started.md); Peridigm [paper](https://doi.org/10.1007/s42102-023-00100-0), [README](https://github.com/peridigm/peridigm#readme) and [materials](https://github.com/peridigm/peridigm/tree/master/src/materials). Please [open an issue](https://github.com/PeriHub/PeriLab.jl/issues/new/choose) if an entry is wrong or outdated.
+
+The chart places more tools by functionality and ease of use. It is the subjective assessment of the PeriLab authors, not a measurement.
 
 ```mermaid
 quadrantChart
@@ -67,26 +94,6 @@ quadrantChart
     PeriFast: [0.25, 0.8]
     LS-DYNA: [0.45, 0.65]
 ```
-
-
-## Why should I use PeriLab?
-
-**If you already work with peridynamics**
-
-- **All formulations in one code**: bond-based, bond-associated, ordinary and non-ordinary (correspondence) state-based. Compare them on the same mesh with the same input deck.
-- **New models without a build system**: a material or damage model is one Julia file that follows a template and registers itself. No C++, no CMake, no recompiling the whole code.
-- **Multiphysics in the same run**: mechanics, damage, contact, heat transfer, thermal expansion, degradation and additive manufacturing are combined in the input deck.
-- **From laptop to cluster**: the same deck runs serial, with threads, or under MPI.
-- **Reproducible input**: every key of the input deck is declared with type, default and range; all problems are reported before the run starts.
-
-**If you come from the finite element method**
-
-- **Use your meshes**: Abaqus and Gmsh meshes are imported; results are written as Exodus II for ParaView.
-- **Use your material models**: Abaqus UMAT, VUMAT and HETVAL subroutines work as PeriLab models, and correspondence formulations take classical constitutive laws.
-- **Peridynamics only where it is needed**: FEM/PD coupling (Arlequin) keeps peridynamics in the region where cracks grow, and Guyan or Craig-Bampton model reduction condenses linear regions.
-- **Familiar solvers**: explicit Verlet, static, Newmark and matrix-based solvers; a fallback solver takes over steps that fail, and steps can switch solvers in one simulation.
-
-PeriLab is open source under the BSD license and tested in continuous integration against reference results.
 
 ## PeriHub and other tools around PeriLab
 

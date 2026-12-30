@@ -121,10 +121,10 @@ More videos on the [PeriHub YouTube channel](https://www.youtube.com/@PeriHub):
 ## Features
 
 **Formulations and models**
-- Bond-based, bond-associated, ordinary and non-ordinary (correspondence) state-based peridynamics
-- Material models: elastic, plastic and more; Abaqus UMAT, VUMAT and HETVAL subroutines usable as models
-- Damage models: critical stretch, energy based criteria; crack propagation and delamination
-- Modular architecture: own material and damage models plug in through a template and register call
+- 🔗 Bond-based, bond-associated, ordinary and non-ordinary (correspondence) state-based peridynamics
+- 🧱 Material models: elastic, plastic and more; Abaqus UMAT, VUMAT and HETVAL subroutines usable as models
+- 💥 Damage models: critical stretch, energy based criteria; crack propagation and delamination
+- 🧩 Modular architecture: own material and damage models plug in through a template and register call
 
 **Physics**
 - 👊 Contact between bodies with several contact conditions
@@ -134,18 +134,19 @@ More videos on the [PeriHub YouTube channel](https://www.youtube.com/@PeriHub):
 - 🧲 Multiphysics: combine material, thermal, damage and degradation models in one simulation
 
 **Solvers**
-- Explicit `Verlet`, `Static`, `Newmark` and matrix-based solvers; switch between them in multistep simulations
-- A `Fallback` solver takes over steps the main solver cannot compute
-- Guyan and (multi-level) Craig-Bampton model reduction of linear regions
-- FEM/PD coupling (Arlequin)
-- Surface correction, e.g. volume correction
+- 🧮 Explicit `Verlet`, `Static`, `Newmark` and matrix-based solvers; switch between them in multistep simulations
+- 🛟 A `Fallback` solver takes over steps the main solver cannot compute
+- 📉 Guyan and (multi-level) Craig-Bampton model reduction of linear regions
+- 🤝 FEM/PD coupling (Arlequin)
+- 📐 Surface correction, e.g. volume correction
 
 **Performance**
 - ⚡ MPI and multithreading, from a laptop to HPC clusters
+- 🚀 NVIDIA GPUs (CUDA) for the matrix-based solvers, with the licensed matrix elements
 
 **Input / output and tooling**
-- Exodus II input and output, CSV export, Abaqus and Gmsh mesh import
-- Bond filters to cut bonds along planes or disks
+- 📁 Exodus II input and output, CSV export, Abaqus and Gmsh mesh import
+- 🔪 Bond filters to cut bonds along planes or disks
 - ✅ Validated input: every key is declared with type, default and range; all problems in a deck are reported at once before the run. `PeriLab --json_schema` writes a JSON Schema for editor completion
 - 🌐 REST API to run and validate simulations, e.g. for the [PeriHub](https://github.com/PeriHub/PeriHub) web framework
 
