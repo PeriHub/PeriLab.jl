@@ -1,0 +1,47 @@
+# PeriLab
+
+> PeriLab (Peridynamic Laboratory) is an open-source Julia code for peridynamic simulations of fracture, contact, thermal and multi-physics problems and additive manufacturing. It is controlled by a YAML input deck and runs from a laptop to an MPI cluster.
+
+- Formulations: bond-based, bond-associated, ordinary and non-ordinary (correspondence) state-based
+- Discretisation: meshfree material points with bonds. PeriLab does not use the grid-based Material Point Method (MPM)
+- Installation: Julia 1.12 or newer, `using Pkg; Pkg.Apps.add("PeriLab")`; also binaries and a Docker image
+- Run: `PeriLab model.yaml`; check a deck first with `PeriLab --dry_run model.yaml`
+- Unknown keys in the input deck are errors. `PeriLab --json_schema` writes the JSON Schema of the deck
+- License: BSD-3-Clause. The additive models and the matrix backends CPU, GPU and Mixed need licensed modules
+- Without writing an input deck: PeriHub (browser) and PeriHub Desktop (Windows)
+
+## Documentation
+
+- [Getting started](https://perihub.github.io/PeriLab.jl/stable/man/getting_started/): installation, first run, MPI
+- [Input file](https://perihub.github.io/PeriLab.jl/stable/man/input_yaml/): structure of the YAML input deck
+- [Input reference: sections](https://perihub.github.io/PeriLab.jl/stable/generated/input_sections/): every key with type, default and range
+- [Input reference: models](https://perihub.github.io/PeriLab.jl/stable/generated/input_models/): keys of the material, damage, thermal, contact and degradation models
+- [Mesh and node sets](https://perihub.github.io/PeriLab.jl/stable/man/mesh_input/): text, Exodus, Abaqus and Gmsh meshes
+- [Boundary conditions](https://perihub.github.io/PeriLab.jl/stable/man/boundary_conditions/): types and expressions
+- [Solvers](https://perihub.github.io/PeriLab.jl/stable/man/solver/solver/): Verlet, Static, Newmark and matrix-based solvers
+- [Parallel computing](https://perihub.github.io/PeriLab.jl/stable/man/parallel/): MPI, threads and GPU: what runs where
+- [Output](https://perihub.github.io/PeriLab.jl/stable/man/output/): Exodus and CSV output
+- [FAQ](https://perihub.github.io/PeriLab.jl/stable/lib/faq/): common questions
+
+## Examples
+
+- [Examples](https://perihub.github.io/PeriLab.jl/stable/examples/): pictures and commands
+- [Example input decks](https://github.com/PeriHub/PeriLab.jl/tree/main/examples): complete, tested YAML decks
+- [PeriLab-Results](https://perilab-results.nimbus-extern.dlr.de): results in 3D
+
+## Development
+
+- [Source code](https://github.com/PeriHub/PeriLab.jl): repository, issues and discussions
+- [Add a model](https://perihub.github.io/PeriLab.jl/stable/man/dev/module_integration/): own material and damage models in one Julia file
+- [AGENTS.md](https://github.com/PeriHub/PeriLab.jl/blob/main/AGENTS.md): architecture and commands for coding agents
+
+## Related projects
+
+- [PeriHub](https://github.com/PeriHub/PeriHub): web application to set up, run and analyse PeriLab simulations
+- [PeriHub Desktop](https://github.com/PeriHub/desktop): PeriHub and PeriLab as one Windows app
+- [perilab-runner](https://github.com/PeriHub/perilab-runner): run simulations and parameter sweeps from scripts and AI coding agents
+
+## Optional
+
+- [PeriLab paper](https://doi.org/10.1016/j.softx.2024.101700): reference to cite, SoftwareX 2024
+- [Theory](https://perihub.github.io/PeriLab.jl/stable/theory/theory/): peridynamic basics
