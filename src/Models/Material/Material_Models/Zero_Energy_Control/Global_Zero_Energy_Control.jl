@@ -9,7 +9,6 @@ using ....Data_Manager
 using ....Helpers: get_fourth_order, node_tensor, with_dof
 using ...Material_Basis: hooke_matrix
 using ....Geometry: rotation_tensor
-using .....ParameterSpec: model_parts
 
 export init_model
 export control_name
@@ -23,12 +22,6 @@ Returns the name of the zero energy control
 """
 function control_name()
     return "Global"
-end
-
-# the legacy dict marked UMAT materials by the key "UMAT Material Name"
-function is_umat(material)
-    any(part -> nameof(typeof(part)) === :CorrespondenceUMATParams,
-        model_parts(material.model))
 end
 
 """
@@ -52,8 +45,8 @@ function init_model(nodes::AbstractVector{Int64}, material)
             @views hooke[iID, :, :] = hooke_matrix(material, dof, iID)
         end
     end
-    (Data_Manager.get_rotation() && !is_umat(material)) || return
-    # C and the angles are constant for non-UMAT materials: rotate C once here instead of in
+    Data_Manager.get_rotation() || return
+    # C and the angles are constant (UMATs: C of the elastic constants in the deck): rotate C once here instead of in
     # every step. "Material Gradient" stays in material coordinates (the correspondence
     # material rotates around the stress computation and reads it).
     C = Data_Manager.get_field("Material Gradient")::NodeTensorField{Float64}
@@ -102,16 +95,7 @@ Global - J. Wan et al., "Improved method for zero-energy mode suppression in per
 
 """
 
-function _compute_control!(nodes::AbstractVector{Int64},
-                           apply_zero_energy::Bool,
-                           time::Float64,
-                           dt::Float64)
-    # function barrier on the dof: the fields below get concrete types
-    with_dof(D -> _compute_control!(nodes, apply_zero_energy, D))
-end
-
-function _compute_control!(nodes::AbstractVector{Int64}, apply_zero_energy::Bool,
-                           ::Val{D}) where {D}
+function _compute_control!(nodes::AbstractVector{Int64}, ::Val{D}) where {D}
     deformation_gradient = Data_Manager.get_field("Deformation Gradient")::NodeTensorField{Float64}
     bond_force = Data_Manager.get_field("Bond Forces")::BondVectorState{Float64,D}
     undeformed_bond = Data_Manager.get_field("Bond Geometry")::BondVectorState{Float64,D}
@@ -123,14 +107,12 @@ function _compute_control!(nodes::AbstractVector{Int64}, apply_zero_energy::Bool
 
     # TODO performance: Z = C Kinv is rebuilt for all nodes every step, but only changes with
     # Kinv (bond damage). Build it in init and then only for the nodes flagged "Update",
-    # like the shape tensor; UMATs need the full update.
-    if apply_zero_energy
-        # rotated materials: C rotated once in `init_model`
-        C = Data_Manager.get_field(Data_Manager.get_rotation() ?
-                                   "Zero Energy Material Gradient" :
-                                   "Material Gradient")::NodeTensorField{Float64}
-        zero_energy_mode_stiffness!(nodes, C, Kinv, zStiff, Val(D))
-    end
+    # like the shape tensor.
+    # rotated materials: C rotated once in `init_model`
+    C = Data_Manager.get_field(Data_Manager.get_rotation() ?
+                               "Zero Energy Material Gradient" :
+                               "Material Gradient")::NodeTensorField{Float64}
+    zero_energy_mode_stiffness!(nodes, C, Kinv, zStiff, Val(D))
     zero_energy_mode_forces!(nodes, zStiff, deformation_gradient, undeformed_bond,
                              deformed_bond, omega, bond_force)
     if Data_Manager.has_key("Zero Energy Reference")
@@ -160,10 +142,8 @@ function add_reference_forces!(nodes::AbstractVector{Int64},
 end
 
 function compute_control(nodes::AbstractVector{Int64}, material, time::Float64, dt::Float64)
-    _compute_control!(nodes,
-                      !is_umat(material),
-                      time,
-                      dt)
+    # function barrier on the dof: the fields get concrete types
+    with_dof(D -> _compute_control!(nodes, D))
 end
 
 """

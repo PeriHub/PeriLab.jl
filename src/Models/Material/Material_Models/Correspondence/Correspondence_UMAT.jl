@@ -124,10 +124,6 @@ function _init_umat_fields!(nodes::AbstractVector{Int64},
                                                                     n_fields)
         end
     end
-
-    zStiff = Data_Manager.create_constant_node_tensor_field("Zero Energy Stiffness",
-                                                            Float64,
-                                                            dof)
 end
 
 """
@@ -259,8 +255,6 @@ function _umat_stresses!(nodes::AbstractVector{Int64},
     # only 80 characters are supported
     CMNAME::Cstring = malloc_cstring(cmname)
     coords = Data_Manager.get_field("Coordinates")
-    zStiff = Data_Manager.get_field("Zero Energy Stiffness")
-    Kinv = Data_Manager.get_field("Inverse Shape Tensor")
     # Number of normal stress components at this point
     ndi = dof
     # Number of engineering shear stress components
@@ -338,13 +332,6 @@ function _umat_stresses!(nodes::AbstractVector{Int64},
         DRPLDE[iID, :] = DRPLDE_temp
         DRPLDT[iID] = DRPLDT_temp
 
-        #TODO: Fix this
-        # Global_Zero_Energy_Control.global_zero_energy_mode_stiffness(
-        #     iID,
-        #     DDSDDE,
-        #     Kinv,
-        #     zStiff,
-        # )
         stress_NP1[iID, :, :] = voigt_to_matrix(stress_temp)
 
         @views DFGRD0[iID, :, :] .= DFGRD1[iID, :, :]

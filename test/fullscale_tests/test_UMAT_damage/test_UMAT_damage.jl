@@ -22,6 +22,8 @@ cd("fullscale_tests/" * folder_name) do
     @test all(state[:, 1] .== DM.get_iteration())
     @test state[:, 2] ≈ DM.get_field("Strain", "N")[:, 1, 1]
     @test state[:, 3] ≈ DM.get_field("Deformation Gradient")[:, 1, 1] .- 1
+    # Zero Energy Control: Global acts on UMAT materials
+    @test any(!iszero, DM.get_field("Zero Energy Stiffness"))
 
     rm("umat_damage_mesh.txt")
 end

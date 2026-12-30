@@ -392,22 +392,6 @@ end
     @test stress_NP1 ≈ UT_PLASTIC_REFERENCE
 end
 
-@testset "zero energy control skips UMAT" begin
-    ut_reset(3; nnodes = 2)
-    elastic = typed_block_material(Dict("Material Model" => "Correspondence Elastic",
-                                        "Bulk Modulus" => 1.0, "Shear Modulus" => 1.0))
-    umat = typed_block_material(Dict("Material Model" => "Correspondence UMAT",
-                                     "File" => "x.so", "Number of Properties" => 1,
-                                     "Young's Modulus" => 1.0, "Poisson's Ratio" => 0.3))
-    vumat = typed_block_material(Dict("Material Model" => "Correspondence VUMAT",
-                                      "File" => "x.so", "Number of Properties" => 1,
-                                      "Young's Modulus" => 1.0, "Poisson's Ratio" => 0.3))
-    GZEC = PeriLab.Solver_Manager.Zero_Energy_Control.Global_Zero_Energy_Control
-    @test !GZEC.is_umat(elastic)
-    @test GZEC.is_umat(umat)
-    @test !GZEC.is_umat(vumat)
-end
-
 @testset "typed zero energy control init" begin
     ut_reset(3; nnodes = 2)
     m = typed_block_material(Dict("Material Model" => "Correspondence Elastic",

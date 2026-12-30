@@ -8,6 +8,14 @@ SPDX-License-Identifier: BSD-3-Clause
 
 All notable changes to this project will be documented in this file.
 
+## [3.1.4] - Unreleased
+
+### Fixed
+
+- Correspondence UMAT: `Zero Energy Control: Global` stabilizes the material with the stiffness of the elastic constants
+  in the deck, as for the other correspondence materials; before, it was accepted but had no effect. Results of UMAT
+  models with this option change
+
 ## [3.1.3] - 2026-12-30
 
 ### Added
