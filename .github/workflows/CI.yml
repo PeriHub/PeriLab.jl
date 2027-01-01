@@ -79,7 +79,7 @@ jobs:
         uses: julia-actions/julia-processcoverage@v1
       - name: Upload Coverage
         if: matrix.julia-version == '1.12' # one coverage report is enough
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           slug: PeriHub/PeriLab.jl
